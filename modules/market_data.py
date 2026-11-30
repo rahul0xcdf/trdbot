@@ -127,9 +127,9 @@ def get_gift_nifty() -> dict | None:
     """
     GIFT Nifty for the /premarket command's AI pipeline.
 
-    Uses the real GIFT Nifty print from NSE (gap_pct = GIFT Nifty's own
-    overnight % change). Falls back to ^NSEI spot as a rough proxy only if
-    NSE is unreachable.
+    Uses the real GIFT Nifty print from NSE (gap_pct = the gap it implies
+    versus NIFTY's last NSE close, see nse_data.gift_implied). Falls back to
+    ^NSEI spot as a rough proxy only if NSE is unreachable.
     """
     from modules import nse_data
     real = nse_data.get_gift_nifty()

@@ -174,10 +174,13 @@ def _decision(dec: dict | None) -> dict | None:
     return clean({
         "market_bias": dec.get("market_bias"), "conflict": dec.get("conflict"),
         "confidence": dec.get("confidence"), "action": dec.get("action"), "reason": dec.get("reason"),
+        "size_note": dec.get("size_note"),
         "biases": dec.get("biases"),
         "best": _setup_ref(dec.get("best"), names),
         "secondary": _setup_ref(dec.get("secondary"), names),
-        "size_blocked": [{"index": k, "side": s, "size": sz} for k, s, sz in dec.get("size_blocked") or []],
+        "size_blocked": [{"index": k, "side": s, "size": sz, "why": w}
+                         for (k, s, sz), w in zip(dec.get("size_blocked") or [],
+                                                  (dec.get("size_blocked_why") or []) + [None] * 4)],
     })
 
 
@@ -186,7 +189,8 @@ def _account(acct: dict | None) -> dict | None:
     # carry the per-trade budget the engine used.
     if not acct:
         return None
-    return {"risk_pct": acct.get("risk_pct"), "capital_is_default": acct.get("capital_is_default"),
+    return {"risk_pct": acct.get("risk_pct"), "daily_loss_pct": acct.get("daily_loss_pct"),
+            "capital_is_default": acct.get("capital_is_default"), "source": acct.get("source"),
             "costs_per_lot": acct.get("costs_per_lot")}
 
 

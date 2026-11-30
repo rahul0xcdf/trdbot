@@ -87,13 +87,16 @@ def liquidity(leg: dict, max_oi: float) -> dict:
 def compare_strikes(rows: list[dict], kind: str, level: float, spot: float, t: float,
                     fallback_iv: float | None, step: float) -> list[dict]:
     """
-    ATM (at the trigger level) and one / two strikes ITM, each with premium,
-    delta at the trigger, IV, theta, OI, ΔOI, volume and liquidity.
+    ATM (at the trigger level), one / two strikes ITM and one strike OTM, each
+    with premium, delta at the trigger, IV, theta, OI, ΔOI, volume and
+    liquidity. 1-OTM is there for small accounts: it risks fewer rupees per
+    lot for the same index stop (lower delta) and is still near the money.
     """
     by_k = {r["strike"]: r for r in rows}
     atm = round(level / step) * step
     sign = -1 if kind == "CE" else 1  # ITM call = lower strike, ITM put = higher
-    cands = [("ATM", atm), ("1 ITM", atm + sign * step), ("2 ITM", atm + sign * 2 * step)]
+    cands = [("ATM", atm), ("1 ITM", atm + sign * step), ("2 ITM", atm + sign * 2 * step),
+             ("1 OTM", atm - sign * step)]
     max_oi = max(((r.get(kind) or {}).get("oi") or 0) for r in rows) if rows else 0
     out = []
     for label, k in cands:
@@ -129,8 +132,20 @@ def pick(cands: list[dict]) -> dict | None:
         return itm
     if atm and atm["liq"]["ok"]:
         return atm
-    liquid = [c for c in cands if c["liq"]["ok"]]
+    liquid = [c for c in cands if c["liq"]["ok"] and c["label"] != "1 OTM"]
     return liquid[0] if liquid else None
+
+
+MIN_DELTA = 0.35   # below this an option barely follows the index intraday
+
+
+def preference(cands: list[dict]) -> list[dict]:
+    """Liquid, near-the-money strikes in the order a pro would want them:
+    1-ITM (if Δ 0.55–0.72) → ATM → 1-OTM → 2-ITM."""
+    order = {"1 ITM": 0, "ATM": 1, "1 OTM": 2, "2 ITM": 3}
+    ok = [c for c in cands if c["liq"]["ok"] and MIN_DELTA <= abs(c["delta_at_trigger"]) <= 0.8]
+    ok = [c for c in ok if c["label"] != "1 ITM" or 0.55 <= abs(c["delta_at_trigger"]) <= 0.72]
+    return sorted(ok, key=lambda c: order.get(c["label"], 9))
 
 
 def trade_premiums(choice: dict, entry: float, stop: float, t1: float, t2: float,
@@ -144,14 +159,42 @@ def trade_premiums(choice: dict, entry: float, stop: float, t1: float, t2: float
 
 
 def size_position(risk_pts: float, lot: int, capital: float, risk_pct: float,
-                  costs_per_lot: float = 100.0) -> dict:
-    """Lots allowed so that one stop-out loses at most risk_pct of capital."""
-    budget = capital * min(risk_pct, 1.0) / 100
+                  costs_per_lot: float = 100.0, ceiling_pct: float | None = None,
+                  premium: float | None = None, max_capital_pct: float | None = None) -> dict:
+    """
+    Lots so that one stop-out loses at most risk_pct of capital.
+
+    Small accounts: when even ONE lot is over the risk_pct target, one lot is
+    still allowed if its risk stays within ceiling_pct (the daily loss limit)
+    — it's the smallest trade the exchange allows, and it's flagged min_lot so
+    the report shows the real rupee risk. Above the ceiling, or when one lot's
+    premium costs more than max_capital_pct of capital, the answer is 0 lots
+    and `blocked` says why ("risk" / "capital").
+    """
+    budget = capital * risk_pct / 100
     per_lot = risk_pts * lot + costs_per_lot
     lots = int(budget // per_lot) if per_lot > 0 else 0
+    cost_1 = premium * lot if premium else None
+    cap_budget = capital * max_capital_pct / 100 if max_capital_pct else None
+    ceiling = capital * ceiling_pct / 100 if ceiling_pct else None
+    if cost_1 and cap_budget:
+        lots = min(lots, int(cap_budget // cost_1))
+    min_lot, blocked = False, None
+    if lots == 0:
+        if cost_1 and cap_budget and cost_1 > cap_budget:
+            blocked = "capital"
+        elif ceiling and per_lot <= ceiling:
+            lots, min_lot = 1, True
+        else:
+            blocked = "risk"
     return {"lots": lots, "risk_per_lot": round(per_lot), "budget": round(budget),
-            "capital_for_1_lot": round(per_lot * 100 / min(risk_pct, 1.0)),
-            "risk_total": round(per_lot * lots)}
+            "ceiling": round(ceiling) if ceiling else None,
+            "capital_for_1_lot": round(per_lot * 100 / risk_pct) if risk_pct else None,
+            "risk_total": round(per_lot * lots),
+            "risk_pct_of_capital": round(per_lot * max(lots, 1) / capital * 100, 1) if capital else None,
+            "cost_per_lot": round(cost_1) if cost_1 else None,
+            "cap_budget": round(cap_budget) if cap_budget else None,
+            "min_lot": min_lot, "blocked": blocked}
 
 
 def choose_expiry(expiries: list, today, min_dte: int) -> tuple:

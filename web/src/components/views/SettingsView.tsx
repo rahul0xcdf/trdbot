@@ -112,7 +112,10 @@ export function SettingsView() {
               <Field label="Starting capital (₹)" hint="Each strategy gets its own account of this size.">
                 <input type="number" min={1000} step={1000} value={f.capital} onChange={(e) => set("capital", Number(e.target.value))} className={input} />
               </Field>
-              <Field label="Max risk per trade (%)" hint={`= ₹${num(riskRs, 0)} — if one lot risks more, your account skips it.`}>
+              <Field
+                label="Risk per trade target (%)"
+                hint={`= ₹${num(riskRs, 0)}. If even 1 lot risks more, 1 lot is still taken on the cheapest-risk strike, as long as it stays inside the daily loss limit (₹${num(dayRs, 0)}). Set both equal to never go over.`}
+              >
                 <input type="number" min={0.25} max={25} step={0.25} value={f.risk_per_trade_pct} onChange={(e) => set("risk_per_trade_pct", Number(e.target.value))} className={input} />
               </Field>
               <Field label="Daily loss limit (%)" hint={`= ₹${num(dayRs, 0)} — stop for the day once lost.`}>

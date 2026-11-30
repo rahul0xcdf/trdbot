@@ -12,8 +12,12 @@ Everything numeric is decided HERE, by fixed rules, never by the AI:
   * targets = the next real levels (prior-day H/L/C, VWAP, value area,
     pivots, swing points, option-OI walls); no level → measured R-multiples;
   * a setup whose first target pays less than 1.5× the risk is NO TRADE;
-  * size so a stop-out loses ≤ RISK_PCT (max 1%) of TRADING_CAPITAL; if even
-    one lot breaks that, the answer is NO TRADE at this capital.
+  * capital and risk come from the website's Settings page (default ₹20,000,
+    5% per-trade target, 10% daily loss limit). Size so a stop-out loses ≤ the
+    per-trade target; if even one lot is above it, the smallest trade (1 lot,
+    on the strike that risks the fewest rupees) is allowed while it stays
+    inside the daily loss limit and its premium fits the capital — otherwise
+    NO TRADE, with the exact rupee reason.
 The AI only explains these numbers in plain words.
 """
 
@@ -48,11 +52,40 @@ INDICES = {
 }
 
 
-def account() -> dict:
-    capital = _env_num("TRADING_CAPITAL", 100000)
-    risk_pct = min(max(_env_num("RISK_PCT", 1.0), 0.1), 1.0)  # hard cap: 1% per trade
-    return {"capital": capital, "risk_pct": risk_pct,
-            "capital_is_default": not os.environ.get("TRADING_CAPITAL", "").strip(),
+def account(saved: dict | None = None) -> dict:
+    """
+    Capital and money rules, from (in order) the website's Settings page —
+    the same numbers the live paper desk uses — then the TRADING_CAPITAL /
+    RISK_PCT / DAILY_LOSS_PCT repo variables, then the paper-desk defaults
+    (₹20,000 capital, 5% per-trade risk, 10% daily loss limit).
+
+    risk_pct is the per-trade TARGET used to size multiple lots. If even one
+    lot is above it, one lot is still allowed while its risk stays within the
+    daily loss limit (options.size_position, min_lot) — otherwise a small
+    account could never trade a single NIFTY lot.
+    """
+    from modules import paper  # late import: keeps this module light for tests
+    if saved is None:
+        try:
+            from modules import desk
+            saved = desk.fetch_settings() or {}
+        except Exception as e:
+            print(f"[WARN] planner.account: settings fetch failed: {e}")
+            saved = {}
+    raw = {}
+    for key, env in (("capital", "TRADING_CAPITAL"), ("risk_per_trade_pct", "RISK_PCT"),
+                     ("daily_loss_limit_pct", "DAILY_LOSS_PCT")):
+        v = os.environ.get(env, "").strip()
+        if v:
+            raw[key] = v
+    raw.update({k: v for k, v in (saved or {}).items() if v not in (None, "")})
+    s = paper.settings_from(raw)
+    source = ("website settings" if (saved or {}).get("capital") else
+              "repo variable" if os.environ.get("TRADING_CAPITAL", "").strip() else "default")
+    return {"capital": s["capital"], "risk_pct": s["risk_per_trade_pct"],
+            "daily_loss_pct": max(s["daily_loss_limit_pct"], s["risk_per_trade_pct"]),
+            "max_capital_pct": s["max_capital_per_trade_pct"],
+            "capital_is_default": source == "default", "source": source,
             "costs_per_lot": _env_num("COSTS_PER_LOT", 100)}
 
 
@@ -62,13 +95,25 @@ def _r(x, nd=2):
 
 # ── Snapshot: everything known about one index right now ──────────────────────
 
-def _session_summary(daily: pd.DataFrame, sess: dict, d, cfg: dict) -> dict | None:
+def _session_summary(daily: pd.DataFrame, sess: dict, d, cfg: dict, official: bool = True) -> dict | None:
+    """
+    OHLC + derived numbers for one session. For a COMPLETED session
+    (official=True) open/high/low/close come from the daily bar — NSE's
+    official figures. Intraday bars can miss the last minutes: on 30 Nov 2026
+    the 5/15-min feed ended at 25,971 while NIFTY's official close was
+    26,150.55. Intraday bars still drive VWAP and the value area.
+    """
     if d is None:
         return None
     day = sess.get(d)
     rows = daily[daily.index.date == d] if len(daily) else daily
     prior = daily[daily.index.date < d] if len(daily) else daily
-    if day is not None and len(day):
+    if official and len(rows):
+        r = rows.iloc[-1]
+        o, h, l, c = float(r["Open"]), float(r["High"]), float(r["Low"]), float(r["Close"])
+        if day is not None and len(day):
+            h, l = max(h, float(day["High"].max())), min(l, float(day["Low"].min()))
+    elif day is not None and len(day):
         o, h, l, c = (float(day["Open"].iloc[0]), float(day["High"].max()),
                       float(day["Low"].min()), float(day["Close"].iloc[-1]))
     elif len(rows):
@@ -168,7 +213,10 @@ def snapshot(key: str, daily_raw, intra_raw, proxy_raw, now: datetime, mode: str
         "key": key, "cfg": cfg, "label": cfg["label"], "mode": mode, "now": now,
         "weight_source": wsrc, "sessions": sess,
         "prev": _session_summary(daily, sess, ref_d, cfg),
-        "today": _session_summary(daily, sess, live_d, cfg) if live_d else None,
+        # Today is official only once the session is over (EOD after 3:30 PM).
+        "today": _session_summary(daily, sess, live_d, cfg,
+                                  official=(mode == "eod" and (live_d != today or (now.hour, now.minute) >= (15, 30))))
+                 if live_d else None,
         "today_bars": sess.get(live_d) if live_d else None,
         "prev_bars": sess.get(ref_d) if ref_d else None,
         "tech": _daily_tech(daily_upto),
@@ -187,6 +235,8 @@ def _intraday(snap: dict) -> dict:
     atr = (snap["tech"] or {}).get("atr") or float(day["High"].max() - day["Low"].min()) or 1.0
     vw = lv.vwap_series(day)
     last = float(day["Close"].iloc[-1])
+    if snap["mode"] == "eod" and (snap.get("today") or {}).get("close"):
+        last = float(snap["today"]["close"])  # official close, not the feed's last bar
     or15, or30 = lv.opening_range(day, 15), lv.opening_range(day, 30)
     hod_t = day["High"].idxmax()
     lod_t = day["Low"].idxmin()
@@ -204,6 +254,7 @@ def _intraday(snap: dict) -> dict:
     vb = lv.vwap_behaviour(day, vw, tol)
     vwap_now = float(vw.iloc[-1])
     hi, lo = float(day["High"].max()), float(day["Low"].min())
+    hi, lo = max(hi, last), min(lo, last)
     open_ = float(day["Open"].iloc[0])
 
     if or30["complete"] and last > vwap_now and or30["high"] and last > or30["high"] and vb["crosses"] <= 3:
@@ -337,8 +388,10 @@ def _side(side: str, ref: float, zones: list[dict], atr: float, min_gap: float,
     return best
 
 
-def _texts(sc: dict, how: str = "breakout") -> dict:
-    """Confirmation / invalidation / exit wording for a scenario."""
+def _texts(sc: dict, how: str = "breakout", opening_range: bool = False) -> dict:
+    """Confirmation / invalidation / exit wording for a scenario.
+    opening_range: a plan made before the open (8:45 AM / 6 PM) — its trigger
+    only counts after 9:45 and beyond the 9:15–9:45 range (see evaluate_plan)."""
     up = sc["side"] == "bull"
     e, s = _fmt(sc.get("entry")), _fmt(sc.get("stop"))
     if sc.get("entry") is None:
@@ -349,6 +402,14 @@ def _texts(sc: dict, how: str = "breakout") -> dict:
         confirm = (f"Price is already {word} VWAP. Wait for a pullback into {e} that HOLDS: a "
                    f"{'bullish' if up else 'bearish'} 5-min candle closing back {'up' if up else 'down'} "
                    f"from that zone. Enter on that candle's close, not before.")
+    elif opening_range:
+        edge = "high" if up else "low"
+        confirm = (f"Let the 9:15–9:45 opening range form first. After 9:45, a 15-min candle must CLOSE "
+                   f"{word} {e} — or {word} the opening-range {edge} if that is {'higher' if up else 'lower'} — "
+                   f"with price {word} VWAP. Then wait for a retest of that level that holds (stop "
+                   f"{abs(sc['entry'] - sc['stop']):,.0f} pts {other} it; {s} if the trigger stays {e}) and a "
+                   f"{'bullish' if up else 'bearish'} 5-min close. Never enter on the "
+                   f"{'breakout' if up else 'breakdown'} candle itself.")
     else:
         confirm = (f"A 15-min candle must CLOSE {word} {e} with price {word} VWAP. Then wait for a "
                    f"retest: a {'pullback' if up else 'bounce'} to {e} that holds (5-min "
@@ -375,8 +436,8 @@ def build_scenarios(ref: float, named: list[tuple[str, float]], atr: float,
     reach = atr * (0.6 if intraday else 0.8)
     bull = _side("bull", ref, zones, atr, min_gap, sl_buf, reach)
     bear = _side("bear", ref, zones, atr, min_gap, sl_buf, reach)
-    bull.update(_texts(bull))
-    bear.update(_texts(bear))
+    bull.update(_texts(bull, opening_range=not intraday))
+    bear.update(_texts(bear, opening_range=not intraday))
     lo = bear.get("entry")
     hi = bull.get("entry")
     return {"bull": bull, "bear": bear, "zones": zones, "ref": _r(ref), "sl_buf": _r(sl_buf),
@@ -430,21 +491,64 @@ def attach_option(sc: dict, snap: dict, now: datetime, acct: dict) -> dict:
         return sc
     t = opt.years_to_expiry(expiry, now)
     step = opt.strike_step(rows, snap["cfg"]["step"])
+    lot = snap["cfg"]["lot"]
     cands = opt.compare_strikes(rows, kind, sc["entry"], ch.get("spot") or sc["entry"], t, snap.get("vix"), step)
-    choice = opt.pick(cands)
     sc["option_cands"] = cands
-    if not choice:
-        sc["option_note"] = "no liquid ATM/ITM strike near the trigger — skip (illiquid options eat the edge)"
+    ranked = opt.preference(cands)
+    if not ranked:
+        sc["option_note"] = "no liquid strike near the money at the trigger — skip (illiquid options eat the edge)"
         sc["valid"] = False
         return sc
-    prem = opt.trade_premiums(choice, sc["entry"], sc["stop"], sc["t1"], sc["t2"], t, choice["iv"])
-    size = opt.size_position(prem["risk_pts"], snap["cfg"]["lot"], acct["capital"], acct["risk_pct"],
-                             acct["costs_per_lot"])
+    for c in ranked:
+        c["premiums"] = opt.trade_premiums(c, sc["entry"], sc["stop"], sc["t1"], sc["t2"], t, c["iv"])
+        c["size"] = opt.size_position(c["premiums"]["risk_pts"], lot, acct["capital"], acct["risk_pct"],
+                                      acct["costs_per_lot"], ceiling_pct=acct.get("daily_loss_pct"),
+                                      premium=c["premiums"]["entry"], max_capital_pct=acct.get("max_capital_pct"))
+    # 1. the best-delta strike whose 1 lot fits the per-trade target;
+    # 2. else the strike that risks the fewest rupees, if 1 lot fits the daily loss limit (minimum ticket);
+    # 3. else no trade — keep the preferred strike to show what it would cost.
+    fits = [c for c in ranked if c["size"]["lots"] >= 1 and not c["size"]["min_lot"]]
+    minimum = sorted((c for c in ranked if c["size"]["lots"] >= 1), key=lambda c: c["size"]["risk_per_lot"])
+    choice = (fits or minimum or ranked)[0]
+    prem, size = choice.pop("premiums"), choice.pop("size")
+    for c in ranked:
+        c.pop("premiums", None)
+        c.pop("size", None)
     sc["option"] = {**choice, "expiry": expiry, "dte": ch.get("dte"), "expiry_note": ch.get("expiry_note"),
-                    "premiums": prem, "size": size, "lot": snap["cfg"]["lot"],
+                    "premiums": prem, "size": size, "lot": lot,
                     "name": f"{snap['cfg']['nse']} {choice['strike']:.0f} {kind} {expiry:%d %b}"}
     sc["sizing_ok"] = size["lots"] >= 1
+    if not sc["sizing_ok"]:
+        sc["size_reason"] = size_words(snap["cfg"]["label"], size, acct)
+    elif size.get("min_lot"):
+        sc["min_lot_note"] = min_lot_words(size, acct)
+    if size["lots"] == 1 and sc.get("exit_rule"):
+        other = "below" if sc["side"] == "bull" else "above"
+        sc["exit_rule"] = (f"1 lot can't be split: at T1 {_fmt(sc.get('t1'))} move the stop to entry "
+                           f"{_fmt(sc.get('entry'))}, then exit at T2 {_fmt(sc.get('t2'))}, on a 15-min close "
+                           f"{other} VWAP, or by {SQUARE_OFF_BY}.")
     return sc
+
+
+def _rs(x) -> str:
+    return "—" if x is None else f"₹{x:,.0f}"
+
+
+def size_words(label: str, size: dict, acct: dict) -> str:
+    """Why a valid setup can't be traded at this capital, in one sentence."""
+    # Rupee amounts and %s only — the capital itself is not published (the site is public).
+    if size.get("blocked") == "capital":
+        return (f"one {label} lot costs {_rs(size.get('cost_per_lot'))} — more than "
+                f"{acct.get('max_capital_pct', 80):g}% of your capital ({_rs(size.get('cap_budget'))})")
+    return (f"one {label} lot risks {_rs(size['risk_per_lot'])} — more than your daily loss limit "
+            f"({_rs(size.get('ceiling'))}, {acct.get('daily_loss_pct', 0):g}% of capital)")
+
+
+def min_lot_words(size: dict, acct: dict) -> str:
+    """The honest line for a 1-lot trade that is above the per-trade target."""
+    return (f"1 lot is the smallest trade: it risks {_rs(size['risk_per_lot'])} "
+            f"({size.get('risk_pct_of_capital')}% of capital) — above your {acct['risk_pct']:g}% per-trade "
+            f"target, inside your {acct.get('daily_loss_pct', 0):g}% daily loss limit")
 
 
 # ── Bias / confluence scoring ─────────────────────────────────────────────────
@@ -512,19 +616,56 @@ def premarket_plan(snap: dict, gift_pct: float | None, now: datetime, acct: dict
 
 # ── Midday: what happened to the morning plan, and what next ──────────────────
 
-def evaluate_plan(sc: dict, day: pd.DataFrame) -> dict:
+OPENING_RANGE_END = pd.Timedelta(hours=9, minutes=45)
+
+
+def opening_range_gate(sc: dict, day: pd.DataFrame) -> dict:
+    """
+    A pre-open plan's trigger, moved to the 9:15–9:45 opening-range edge when
+    that edge is further out (same stop width). A level inside the opening
+    range is noise: on 30 Nov 2026 the 25,821 trigger sat inside a 25,730–
+    25,865 opening range and the 10:00 dip stopped it out before the rally.
+    Over 59 sessions (Sep–Nov 2026, 1 lot) this gate cut losing trades from
+    12 to 8 and lifted net P&L from ₹28.8k to ₹41.5k versus no gate.
+    If the first target ends up less than 1R away, targets become 2R / 3R.
+    """
+    first = day[day.index < day.index[0].normalize() + OPENING_RANGE_END]
+    if not len(first):
+        return dict(sc)
+    up = sc["side"] == "bull"
+    sgn = 1 if up else -1
+    edge = float(first["High"].max()) if up else float(first["Low"].min())
+    out = dict(sc)
+    if sgn * (edge - sc["entry"]) > 0:
+        risk = abs(sc["entry"] - sc["stop"])
+        out.update(entry=_r(edge), stop=_r(edge - sgn * risk), gated=True)
+        if sgn * (sc["t1"] - edge) < risk:
+            out.update(t1=_r(edge + sgn * 2 * risk), t2=_r(edge + sgn * 3 * risk))
+        elif sgn * (sc["t2"] - sc["t1"]) <= 0:
+            out["t2"] = _r(sc["t1"] + sgn * risk)
+    return out
+
+
+def evaluate_plan(sc: dict, day: pd.DataFrame, opening_range: bool = True) -> dict:
     """
     Replay a breakout-retest plan on today's 5-min bars.
     status: not triggered | triggered, no retest | open | T1 hit | T2 hit | stopped out
+    opening_range (pre-open plans): the trigger only counts on a 15-min close
+    at/after 9:45, beyond the level or the opening-range edge, whichever is
+    further (opening_range_gate). The levels actually used are returned.
     """
     if not sc or sc.get("entry") is None or day is None or len(day) == 0:
         return {"status": "n/a"}
     up = sc["side"] == "bull"
-    e, s, t1, t2 = sc["entry"], sc["stop"], sc["t1"], sc["t2"]
+    used = opening_range_gate(sc, day) if opening_range else dict(sc)
+    e, s, t1, t2 = used["entry"], used["stop"], used["t1"], used["t2"]
+    lv_used = {"entry": e, "stop": s, "t1": t1, "t2": t2, "gated": bool(used.get("gated")), "planned": sc["entry"]}
     b15 = lv.resample(day, 15)
+    if opening_range:
+        b15 = b15[(b15.index + pd.Timedelta(minutes=15)) >= day.index[0].normalize() + OPENING_RANGE_END]
     trig = b15[(b15["Close"] > e) if up else (b15["Close"] < e)]
     if len(trig) == 0:
-        return {"status": "not triggered"}
+        return {"status": "not triggered", "levels": lv_used}
     t_trig = trig.index[0] + pd.Timedelta(minutes=15)
     after = day[day.index >= t_trig]
     tol = abs(e - s) * 0.25
@@ -537,24 +678,26 @@ def evaluate_plan(sc: dict, day: pd.DataFrame) -> dict:
     if fill_i is None:
         last = float(day["Close"].iloc[-1])
         return {"status": "triggered, no retest", "trigger_time": trig.index[0], "last": _r(last),
-                "away_pts": _r(abs(last - e)), "gapped": bool(trig.index[0] == b15.index[0] and
-                                                             ((day["Open"].iloc[0] > e) if up else (day["Open"].iloc[0] < e)))}
+                "away_pts": _r(abs(last - e)), "levels": lv_used,
+                "gapped": bool(trig.index[0] == b15.index[0] and
+                               ((day["Open"].iloc[0] > e) if up else (day["Open"].iloc[0] < e)))}
     post = day[day.index >= fill_i]
     t1_hit = None
     for idx, row in post.iterrows():
         hit_stop = row["Low"] <= s if up else row["High"] >= s
         if t1_hit is None and hit_stop:
-            return {"status": "stopped out", "fill_time": fill_i, "exit_time": idx}
+            return {"status": "stopped out", "fill_time": fill_i, "exit_time": idx, "levels": lv_used}
         if t1_hit is not None and (row["Low"] <= e if up else row["High"] >= e):
-            return {"status": "T1 hit, rest stopped at entry", "fill_time": fill_i, "t1_time": t1_hit}
+            return {"status": "T1 hit, rest stopped at entry", "fill_time": fill_i, "t1_time": t1_hit,
+                    "levels": lv_used}
         if t1_hit is None and (row["High"] >= t1 if up else row["Low"] <= t1):
             t1_hit = idx
         if t1_hit is not None and (row["High"] >= t2 if up else row["Low"] <= t2):
-            return {"status": "T2 hit", "fill_time": fill_i, "t1_time": t1_hit, "t2_time": idx}
+            return {"status": "T2 hit", "fill_time": fill_i, "t1_time": t1_hit, "t2_time": idx, "levels": lv_used}
     last = float(day["Close"].iloc[-1])
     pnl = (last - e) if up else (e - last)
     return {"status": "T1 hit" if t1_hit is not None else "open", "fill_time": fill_i,
-            "t1_time": t1_hit, "pnl_pts": _r(pnl), "last": _r(last)}
+            "t1_time": t1_hit, "pnl_pts": _r(pnl), "last": _r(last), "levels": lv_used}
 
 
 def midday_plan(snap: dict, now: datetime, acct: dict, morning: dict | None) -> dict:
@@ -577,35 +720,42 @@ def midday_plan(snap: dict, now: datetime, acct: dict, morning: dict | None) -> 
     open_pos = [(sd, st) for sd, st in status.items() if st.get("status") in ("open", "T1 hit")]
     if open_pos:
         sd, st = open_pos[0]
-        msc = morning["scenarios"][sd]
+        msc = {**morning["scenarios"][sd], **(st.get("levels") or {})}  # the levels actually traded
         lost_vwap = (i["last"] < i["vwap"]) if sd == "bull" else (i["last"] > i["vwap"])
         if lost_vwap:
             action, why = "EXIT", (f"the morning {'long' if sd == 'bull' else 'short'} is open but price has "
                                    f"crossed back {'below' if sd == 'bull' else 'above'} VWAP — the reason for "
                                    "the trade is gone")
         elif st["status"] == "T1 hit":
-            action, why = "BOOK PROFIT / TRAIL STOP-LOSS", (f"T1 {_fmt(msc['t1'])} is done — keep at most half, "
-                                                             f"stop at entry {_fmt(msc['entry'])}, aim T2 {_fmt(msc['t2'])}")
+            action, why = "BOOK PROFIT / TRAIL STOP-LOSS", (f"T1 {_fmt(msc['t1'])} is done — stop to entry "
+                                                             f"{_fmt(msc['entry'])} (book half if you hold 2+ lots), "
+                                                             f"aim T2 {_fmt(msc['t2'])}")
         else:
             action, why = "HOLD", (f"morning trade is working ({st.get('pnl_pts', 0):+,.0f} pts) — keep the stop at "
                                    f"{_fmt(msc['stop'])}, don't widen it")
     elif late:
         action, why = "NO TRADE", "it's after 2:45 PM — too little time left for a new trade to work"
-    elif "choppy" in i["day_type"] or "range inside" in i["day_type"]:
-        action, why = "WAIT", "no clean direction — the market is chopping; let it pick a side first"
-    elif i["extended"]:
-        action, why = "WAIT", ("the move is already stretched far from VWAP — do NOT chase; wait for a "
-                               "pullback toward VWAP or a fresh retest")
     else:
         trend_side = "bull" if i["above_vwap"] else "bear"
         cand = sc[trend_side]
-        if cand.get("rr_ok") and cand.get("sizing_ok"):
-            action, why = "ENTER NEW TRADE (only on confirmation)", (
+        opt_kind = "CE" if trend_side == "bull" else "PE"
+        word = "above" if trend_side == "bull" else "below"
+        if "choppy" in i["day_type"] or "range inside" in i["day_type"]:
+            action = "WAIT"
+            why = "no clean direction yet — the market is inside its range; let it pick a side first"
+            if _usable(cand) and cand.get("how") != "pullback":
+                action = f"WAIT FOR BREAKOUT → BUY {opt_kind}"
+                why = (f"still inside its range, price {word} VWAP — BUY {opt_kind} only after a 15-min close "
+                       f"{word} {_fmt(cand['entry'])} and a retest that holds")
+        elif i["extended"] and not (cand.get("how") == "pullback" and _usable(cand)):
+            action, why = "WAIT", ("the move is already stretched far from VWAP — do NOT chase; wait for a "
+                                   "pullback toward VWAP or a fresh retest")
+        elif _usable(cand):
+            action, why = f"ENTER: BUY {opt_kind} (only on confirmation)", (
                 f"trend side is {'up' if trend_side == 'bull' else 'down'}; enter only when the "
                 f"{'pullback' if cand.get('how') == 'pullback' else 'retest'} confirmation below appears")
         elif cand.get("rr_ok") and cand.get("option") and not cand.get("sizing_ok"):
-            action, why = "NO TRADE", ("the trend-side setup is valid, but even 1 lot would risk more than "
-                                       "your 1% limit — skip it at this capital")
+            action, why = "NO TRADE", f"the trend-side setup is valid, but {cand.get('size_reason')}"
         else:
             action, why = "WAIT", "trend exists but the risk/reward from here is poor"
     return {"scenarios": sc, "status": status, "action": action, "action_why": why, "late": late}
@@ -711,7 +861,7 @@ def decide(plans: dict, biases: dict, vix: float | None, phase: str, actions: di
             if against:
                 continue  # never fight the bias with limited capital
             if sc and sc.get("rr_ok") and sc.get("option") and not sc.get("sizing_ok"):
-                size_blocked.append((k, side, sc["option"]["size"]))
+                size_blocked.append((k, side, sc["option"]["size"], sc.get("size_reason")))
             if not _usable(sc):
                 continue
             rank = (2 if aligned else 1) + min(sc["rr1"], 3) / 10
@@ -729,18 +879,39 @@ def decide(plans: dict, biases: dict, vix: float | None, phase: str, actions: di
         else:
             conf = "High" if (rank >= 2.2 and abs(biases[k]["score"]) >= 3 and not high_vix) else \
                    "Medium" if rank >= 2 else "Low"
-        action = "WAIT (BUY only after the confirmation)" if phase in ("pre", "eod") else \
-                 (actions or {}).get(k, "WAIT")
+        kind = "CE" if side == "bull" else "PE"
+        if phase in ("pre", "eod"):
+            action = f"BUY {kind} on confirmation"
+            if b[k] == "Neutral":
+                action = "WAIT FOR BREAKOUT (either side)"
+        else:
+            action = (actions or {}).get(k, "WAIT")
     else:
         conf, action = "Low", "NO TRADE"
-    reason = None
+    reason, size_note = None, None
+    if best and b[best[1]] == "Neutral" and phase in ("pre", "eod"):
+        k = best[1]
+        sides = [f"BUY {'CE' if s == 'bull' else 'PE'} only on a 15-min close {'above' if s == 'bull' else 'below'} "
+                 f"{_fmt(plans[k][s]['entry'])}" for s in ("bull", "bear") if _usable(plans[k].get(s))]
+        reason = (f"{INDICES[k]['label']} has no directional bias — trade only the side that triggers: "
+                  + "; or ".join(sides))
     if conflict:
         reason = (f"NIFTY is {b.get('NIFTY')} but BANK NIFTY is {b.get('BANKNIFTY')} — the two indices "
                   "disagree, so neither move has broad support. No trade until they line up.")
+    elif not ranked and size_blocked:
+        k0, side0, _, why0 = size_blocked[0]
+        reason = (f"the {INDICES[k0]['label']} {'bullish' if side0 == 'bull' else 'bearish'} setup is valid, "
+                  f"but {why0 or 'one lot does not fit your money rules'}")
     elif not ranked:
-        reason = "no setup passes all filters (confirmation level + R:R ≥ 1:1.5 + liquid option + 1% risk)"
+        reason = ("no setup passes every check: a bias-aligned level to trigger on, a first target ≥ 1.5× the "
+                  "risk, and a liquid option")
+    if best and ((best[3].get("option") or {}).get("size") or {}).get("min_lot"):
+        size_note = (f"{INDICES[best[1]]['label']}: " +
+                     (best[3].get("min_lot_note") or "1 lot is the smallest trade and is above your per-trade target"))
     if high_vix and best:
-        reason = f"India VIX {vix} is high — option premiums are expensive and swings wide; trade small or skip"
+        vix_words = f"India VIX {vix} is high — option premiums are expensive and swings wide; trade small or skip"
+        reason = f"{reason}. {vix_words}" if reason else vix_words
     return {"market_bias": market, "conflict": conflict, "best": best, "secondary": second,
-            "confidence": conf, "action": action, "reason": reason, "biases": b,
-            "size_blocked": [] if best else size_blocked}
+            "confidence": conf, "action": action, "reason": reason, "size_note": size_note, "biases": b,
+            "size_blocked": [] if best else [(k, s, z) for k, s, z, _ in size_blocked],
+            "size_blocked_why": [] if best else [w for *_, w in size_blocked]}

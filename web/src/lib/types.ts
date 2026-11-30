@@ -308,6 +308,13 @@ export interface PositionSize {
   budget: number;
   capital_for_1_lot: number;
   risk_total: number;
+  /** 1 lot taken although it is above the per-trade target (still inside the daily loss limit) */
+  min_lot?: boolean;
+  /** why 0 lots: "risk" (over the daily loss limit) or "capital" (premium too expensive) */
+  blocked?: "risk" | "capital" | null;
+  ceiling?: number | null;
+  risk_pct_of_capital?: number | null;
+  cost_per_lot?: number | null;
 }
 
 /** One directional scenario (planner._side / pullback_variant + _texts + attach_option) */
@@ -334,6 +341,10 @@ export interface Scenario {
   option_cands?: OptionCand[];
   option_note?: string;
   sizing_ok?: boolean;
+  /** why 1 lot can't be traded at this capital (planner.size_words) */
+  size_reason?: string;
+  /** the honest line when the trade is the 1-lot minimum (planner.min_lot_words) */
+  min_lot_note?: string;
 }
 
 /** planner.evaluate_plan() — what today's bars did to the 8:45 plan */
@@ -435,10 +446,12 @@ export interface Decision {
   confidence: "High" | "Medium" | "Low" | string;
   action: string;
   reason: string | null;
+  /** set when the best trade is the 1-lot minimum above the per-trade target */
+  size_note?: string | null;
   biases?: Partial<Record<IndexKey, string>>;
   best: SetupRef | null;
   secondary: SetupRef | null;
-  size_blocked: { index: IndexKey; side: Side; size: PositionSize }[];
+  size_blocked: { index: IndexKey; side: Side; size: PositionSize; why?: string | null }[];
 }
 
 export interface SnapshotData {
@@ -474,7 +487,7 @@ export interface Snapshot {
   data: SnapshotData;
   indices: Partial<Record<IndexKey, IndexReport>>;
   decision: Decision | null;
-  account?: { risk_pct?: number; capital_is_default?: boolean; costs_per_lot?: number } | null;
+  account?: { risk_pct?: number; daily_loss_pct?: number; capital_is_default?: boolean; source?: string; costs_per_lot?: number } | null;
   ai?: Record<string, string> | null;
   note?: string | null;
   telegram_html?: string | null;

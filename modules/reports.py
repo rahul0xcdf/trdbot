@@ -310,12 +310,16 @@ def _option_lines(sc: dict, indent: str = "    ") -> list[str]:
                      f"OI {_lakh(c['oi'])} ({_lakh(c['chg_oi'])}) · vol {_lakh(c['volume'])} · {c['liq']['words']}")
     p, sz = o["premiums"], o["size"]
     lines.append(f"{indent}Premium (est.): entry ₹{p['entry']} → SL ₹{p['stop']} · T1 ₹{p['t1']} · T2 ₹{p['t2']}")
-    if sz["lots"] >= 1:
+    cost = f" · premium outlay ≈ {_rupees(sz['cost_per_lot'] * sz['lots'])}" if sz.get("cost_per_lot") and sz["lots"] else ""
+    if sz["lots"] >= 1 and sz.get("min_lot"):
+        lines.append(f"{indent}Size: <b>1 lot</b> ({o['lot']} qty) · risk ≈ {_rupees(sz['risk_total'])} "
+                     f"= {sz.get('risk_pct_of_capital')}% of capital{cost} — the smallest trade; above your "
+                     f"{_rupees(sz['budget'])} per-trade target, inside your {_rupees(sz.get('ceiling'))} daily limit")
+    elif sz["lots"] >= 1:
         lines.append(f"{indent}Size: <b>{sz['lots']} lot</b> ({sz['lots'] * o['lot']} qty) · risk ≈ {_rupees(sz['risk_total'])} "
-                     f"(≤ {_rupees(sz['budget'])} = your max risk)")
+                     f"(≤ {_rupees(sz['budget'])} = your max risk){cost}")
     else:
-        lines.append(f"{indent}Size: ❌ 1 lot risks ≈ {_rupees(sz['risk_per_lot'])} > your max {_rupees(sz['budget'])} → "
-                     f"<b>NO TRADE at this capital</b> (1 lot needs ≥ {_rupees(sz['capital_for_1_lot'])})")
+        lines.append(f"{indent}Size: ❌ <b>NO TRADE at this capital</b> — {_esc(sc.get('size_reason') or '1 lot does not fit')}")
     return lines
 
 
@@ -363,13 +367,14 @@ def _plan_table(plans: dict, biases: dict, dec: dict, snaps: dict) -> list[str]:
         rows["Target 1"].append(_f(sc.get("t1")))
         rows["Target 2"].append(_f(sc.get("t2")))
         rows["R:R"].append(f"1:{sc['rr1']}" if sc.get("rr1") else "—")
-        rows["Action"].append(("WAIT-trigger" if usable else "NO TRADE") + ("*" if is_best else ""))
+        buy = "BUY CE" if sc.get("side") == "bull" else "BUY PE"
+        rows["Action"].append((f"{buy} @trig" if usable else "NO TRADE") + ("*" if is_best else ""))
     w = 12
     out = ["<pre>" + f"{'':<11}" + "".join(f"{planner.INDICES[k]['label']:<{w}}" for k in KEYS)]
     for f, vals in rows.items():
         out.append(f"{f:<11}" + "".join(f"{str(v)[:w - 1]:<{w}}" for v in vals))
     out[-1] += "</pre>"
-    out.append("<i>* = best setup · trigger = 15-min close beyond the level, then a retest</i>")
+    out.append("<i>* = best setup · @trig = only after a 15-min close beyond the level, then a retest</i>")
     return out
 
 
@@ -399,8 +404,10 @@ def _decision_block(dec: dict, acct: dict, title: str = "TRADE DECISION") -> lis
             f"<b>Target:</b> T1 {_f(sc['t1'])} / T2 {_f(sc['t2'])} (≈ ₹{p['t1']} / ₹{p['t2']})",
             f"<b>Risk/Reward:</b> 1:{sc['rr1']} (T1) · 1:{sc['rr2']} (T2)",
             f"<b>Position Size:</b> {sz['lots']} lot ({sz['lots'] * o['lot']} qty) · risk ≈ {_rupees(sz['risk_total'])} "
-            f"= {sz['risk_total'] / acct['capital'] * 100:.2f}% of {_rupees(acct['capital'])}",
+            f"= {sz['risk_total'] / acct['capital'] * 100:.1f}% of capital",
         ]
+        if dec.get("size_note"):
+            lines.append(f"<i>{_esc(dec['size_note'])}.</i>")
     else:
         lines += ["<b>Best Index:</b> —", "<b>Best Setup:</b> none", "<b>Entry Confirmation:</b> —",
                   "<b>Option:</b> —", "<b>Stop Loss:</b> —", "<b>Target:</b> —", "<b>Risk/Reward:</b> —",
@@ -408,12 +415,16 @@ def _decision_block(dec: dict, acct: dict, title: str = "TRADE DECISION") -> lis
     lines += [f"<b>Confidence:</b> {dec['confidence']}", f"<b>Action:</b> <b>{dec['action']}</b>"]
     if dec.get("reason"):
         lines.append(f"<i>Why: {_esc(dec['reason'])}</i>")
-    for k, side, sz in dec.get("size_blocked") or []:
+    whys = dec.get("size_blocked_why") or []
+    for n, (k, side, sz) in enumerate(dec.get("size_blocked") or []):
+        if n == 0 and dec.get("reason"):
+            continue  # already the "Why" line
         lines.append(f"<i>Note: the {planner.INDICES[k]['label']} {'bullish' if side == 'bull' else 'bearish'} "
-                     f"setup is otherwise valid, but 1 lot risks ≈ {_rupees(sz['risk_per_lot'])} — above your "
-                     f"{acct['risk_pct']:g}% limit ({_rupees(sz['budget'])}).</i>")
+                     f"setup is otherwise valid, but {_esc(whys[n] if n < len(whys) else 'it does not fit your money rules')}.</i>")
     if acct["capital_is_default"]:
-        lines.append("<i>Sizing assumes ₹1,00,000 capital — set the TRADING_CAPITAL repo variable to yours.</i>")
+        lines.append(f"<i>Sizing uses the default {_rupees(acct['capital'])} capital, {acct['risk_pct']:g}% per-trade "
+                     f"target and {acct.get('daily_loss_pct', 0):g}% daily loss limit — change them on the website's "
+                     "Settings page.</i>")
     return lines
 
 
@@ -586,8 +597,9 @@ def build_premarket() -> tuple[str, dict]:
     lines = [f"<b>🌅 8:45 AM PRE-MARKET REPORT — NIFTY 50 &amp; BANK NIFTY</b>", f"<i>{_now_label(now)}</i>", "",
              "<b>🌍 GLOBAL &amp; INDIAN FACTORS</b>"]
     if gift:
-        lines.append(f"{_dot(gift_pct)} <b>GIFT Nifty</b> {_n(gift['last'])} ({_pct(gift_pct)}) "
-                     f"<i>as of {(gift.get('as_of') or '')[-5:]}</i>")
+        implied = (f" → NIFTY open ≈ <b>{_f(gift['implied_open'])}</b>" if gift.get("implied_open") else "")
+        lines.append(f"{_dot(gift_pct)} <b>GIFT Nifty</b> {_n(gift['last'])} → implied gap <b>{_pct(gift_pct)}</b>{implied} "
+                     f"<i>({_esc(gift.get('basis') or '')}; as of {(gift.get('as_of') or '')[-5:]})</i>")
     else:
         lines.append("⚪ <b>GIFT Nifty:</b> n/a — gap estimate unavailable, treat the open as unknown")
     lines += _globals_lines(cues)
@@ -612,7 +624,8 @@ def build_premarket() -> tuple[str, dict]:
         if ch.get("expiry"):
             lines.append(f"🗓 Expiry used: <b>{ch['expiry']:%a %d %b}</b> ({ch.get('dte')} days, "
                          f"{snap['cfg']['expiry_kind']}) — {_esc(ch.get('expiry_note'))}. "
-                         "Prefer ATM / 1-ITM: they move with the index; far-OTM decays to zero.")
+                         "Strike: 1-ITM / ATM move with the index; 1-OTM only when a small account needs a "
+                         "cheaper lot; never far-OTM (it decays to zero).")
         lines += [""] + _scenario_block("A — Bullish", sc["bull"])
         lines += [""] + _scenario_block("B — Bearish", sc["bear"])
         lines += [""] + _no_trade_block(snap, plan, gift_pct, g["vix"], cal_today)
@@ -646,7 +659,9 @@ def build_premarket() -> tuple[str, dict]:
 
 def _status_words(sc: dict, st: dict) -> str:
     s = st.get("status", "n/a")
-    lvl = _f(sc.get("entry"))
+    used = st.get("levels") or {}
+    sc = {**sc, **{k: v for k, v in used.items() if k in ("entry", "stop", "t1", "t2")}}
+    lvl = _f(sc.get("entry")) + (f" (opening-range edge; plan level {_f(used.get('planned'))})" if used.get("gated") else "")
     if s == "not triggered":
         return f"{lvl}: not triggered"
     if s == "triggered, no retest":

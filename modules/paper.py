@@ -373,8 +373,15 @@ def _model(spot: float, strike: float, expiry: date, now: datetime, iv: float, k
 
 
 def choose_option(key: str, side: str, chain: dict | None, spot: float, stop: float, target: float,
-                  now: datetime, settings: dict, equity: float, vix: float | None) -> tuple[dict | None, str, list]:
-    """1-ITM → ATM → 1-OTM: the first strike whose one lot fits both the risk budget and the capital."""
+                  now: datetime, settings: dict, equity: float, vix: float | None,
+                  ceiling: float | None = None) -> tuple[dict | None, str, list]:
+    """
+    1-ITM → ATM → 1-OTM: the first strike whose one lot fits both the risk
+    budget and the capital. If none fits the per-trade budget, the minimum
+    ticket: the liquid, affordable strike that risks the fewest rupees, as
+    long as that stays within `ceiling` (today's remaining daily-loss room) —
+    flagged min_lot. Same rule as the reports (options.size_position).
+    """
     if not chain or not chain.get("rows") or not chain.get("expiry"):
         return None, "option chain unavailable — can't price the trade", []
     kind = "CE" if side == "bull" else "PE"
@@ -406,17 +413,30 @@ def choose_option(key: str, side: str, chain: dict | None, spot: float, stop: fl
         if cost > cap_budget:
             c.update(ok=False, why=f"1 lot costs ₹{cost:,.0f} > {settings['max_capital_per_trade_pct']:.0f}% of "
                                    f"equity (₹{cap_budget:,.0f})")
-        elif risk_rs > risk_budget:
-            c.update(ok=False, why=f"1 lot risks ₹{risk_rs:,.0f} > the ₹{risk_budget:,.0f} per-trade limit")
         elif not leg.get("volume") and not leg.get("oi"):
             c.update(ok=False, why="illiquid strike")
+        elif risk_rs > risk_budget:
+            c.update(ok=False, over_risk=True,
+                     why=f"1 lot risks ₹{risk_rs:,.0f} > the ₹{risk_budget:,.0f} per-trade limit")
         else:
             c.update(ok=True, why="fits risk and capital")
         tried.append(c)
         if c["ok"]:
             return {**c, "expiry": chain["expiry"], "lot": lot, "qty": lot,
                     "name": f"{cfg['nse']} {chain['expiry']:%d %b} {k:,.0f} {kind}"}, "", tried
+    small = sorted((t for t in tried if t.get("over_risk") and abs(t.get("delta") or 0) >= opt.MIN_DELTA),
+                   key=lambda t: t["risk_rs"])
+    if ceiling and small and small[0]["risk_rs"] <= ceiling:
+        c = small[0]
+        c.update(ok=True, min_lot=True,
+                 why=(f"1 lot is the smallest trade: risks ₹{c['risk_rs']:,.0f} "
+                      f"({c['risk_rs'] / equity * 100:.1f}% of equity) — above the ₹{risk_budget:,.0f} per-trade "
+                      f"target, inside today's ₹{ceiling:,.0f} loss room"))
+        return {**c, "expiry": chain["expiry"], "lot": lot, "qty": lot,
+                "name": f"{cfg['nse']} {chain['expiry']:%d %b} {c['strike']:,.0f} {kind}"}, "", tried
     why = next((t["why"] for t in tried if t.get("label") == "ATM"), None) or (tried[0]["why"] if tried else "no strikes")
+    if small and ceiling is not None:
+        why += f"; even the smallest (₹{small[0]['risk_rs']:,.0f}) is over today's ₹{max(ceiling, 0):,.0f} loss room"
     return None, why, tried
 
 
@@ -475,6 +495,12 @@ class Desk:
     def equity(self) -> float:
         """Your account: capital + P&L of the trades your rules allow (all trades when edge=False)."""
         return round(self.st["equity_start"] + self.st["day"].get("realised_fit", self.st["day"]["realised"]), 2)
+
+    def loss_room(self) -> float:
+        """Rupees the account can still lose today before the daily loss limit stops it."""
+        limit = self.st["equity_start"] * self.s["daily_loss_limit_pct"] / 100
+        lost = -min(self.st["day"].get("realised_fit", self.st["day"]["realised"]), 0)
+        return round(max(limit - lost, 0), 2)
 
     def open_trade(self) -> dict | None:
         return next((t for t in self.st["trades"] if t["status"] == "open"), None)
@@ -599,8 +625,9 @@ class Desk:
             rr = self.strat.target_rr
             target, tnote = _r(spot + sgn * rr * risk), f"measured {rr:g}R"
         choice, why, tried = choose_option(key, sig["side"], m.get("chain"), spot, sig["stop_spot"], target,
-                                           now, self.s, self.equity, vix)
-        fit = {"ok": True, "why": "fits your capital and risk limits"}
+                                           now, self.s, self.equity, vix, ceiling=self.loss_room())
+        fit = {"ok": True, "why": (choice or {}).get("why") if (choice or {}).get("min_lot")
+               else "fits your capital and risk limits", "min_lot": bool((choice or {}).get("min_lot"))}
         if not choice:
             if not self.edge or "chain unavailable" in why:
                 self._skip(now, key, sig, why)

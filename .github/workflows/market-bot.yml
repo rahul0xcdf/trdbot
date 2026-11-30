@@ -93,9 +93,11 @@ jobs:
           SEND_AT:             ${{ inputs.send_at }}
           GITHUB_TOKEN:        ${{ secrets.GITHUB_TOKEN }}
           AUDIENCE:            ${{ inputs.audience || 'everyone' }}
-          # Position sizing (repo Settings → Variables). Risk is capped at 1%.
+          # Position sizing: the website's Settings page wins; these repo variables are the
+          # fallback (default ₹20,000, 5% per-trade target, 10% daily loss limit).
           TRADING_CAPITAL:     ${{ vars.TRADING_CAPITAL }}
           RISK_PCT:            ${{ vars.RISK_PCT }}
+          DAILY_LOSS_PCT:      ${{ vars.DAILY_LOSS_PCT }}
           NIFTY_LOT:           ${{ vars.NIFTY_LOT }}
           BANKNIFTY_LOT:       ${{ vars.BANKNIFTY_LOT }}
           COSTS_PER_LOT:       ${{ vars.COSTS_PER_LOT }}

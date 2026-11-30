@@ -25,7 +25,7 @@ const rupees = (x: number | null | undefined) => (x == null ? "—" : `₹${Math
 function actionTone(a: string | null | undefined): "up" | "down" | "accent" | "neutral" {
   const s = (a ?? "").toUpperCase();
   if (s.startsWith("NO TRADE") || s.startsWith("EXIT")) return "down";
-  if (s.startsWith("ENTER") || s.startsWith("HOLD") || s.startsWith("BOOK")) return "up";
+  if (s.startsWith("BUY") || s.startsWith("ENTER") || s.startsWith("HOLD") || s.startsWith("BOOK")) return "up";
   if (s.startsWith("WAIT")) return "accent";
   return "neutral";
 }
@@ -92,11 +92,18 @@ export function DecisionCard({ snap, planDay, compact = false }: { snap: Snapsho
               <Row k="Stop loss" v={`${num(best.stop, 0)} on the index (≈ ₹${o.premiums.stop})`} />
               <Row k="Target" v={`T1 ${num(best.t1, 0)} / T2 ${num(best.t2, 0)} (≈ ₹${o.premiums.t1} / ₹${o.premiums.t2})`} wrap />
               <Row k="Risk / reward" v={`1:${best.rr1} (T1) · 1:${best.rr2} (T2)`} />
-              <Row k="Position size" v={`${o.size.lots} lot (${o.size.lots * o.lot} qty) · risk ≈ ${rupees(o.size.risk_total)}`} wrap />
+              <Row
+                k="Position size"
+                v={`${o.size.lots} lot (${o.size.lots * o.lot} qty) · risk ≈ ${rupees(o.size.risk_total)}${o.size.risk_pct_of_capital != null ? ` (${o.size.risk_pct_of_capital}% of capital)` : ""}`}
+                wrap
+              />
             </dl>
           ) : (
-            <p className="rounded-xl border border-line bg-bg-sunk px-3 py-2.5 text-sm text-ink-2">No setup passes every filter — position size 0.</p>
+            <p className="rounded-xl border border-line bg-bg-sunk px-3 py-2.5 text-sm text-ink-2">
+              {d.size_blocked.length ? "A setup is valid, but one lot doesn't fit your money rules — see why below." : "No setup passes every check — position size 0."}
+            </p>
           )}
+          {d.size_note && !compact ? <p className="rounded-lg bg-raised px-3 py-2 text-xs text-ink-2">{d.size_note}.</p> : null}
           {best?.confirm && !compact ? (
             <p className="text-xs leading-relaxed text-ink-2">
               <span className="text-dim">Entry confirmation: </span>
@@ -110,15 +117,17 @@ export function DecisionCard({ snap, planDay, compact = false }: { snap: Snapsho
             </p>
           ) : null}
           {!compact
-            ? d.size_blocked.map((b, i) => (
+            ? d.size_blocked.filter((b, i) => !(i === 0 && b.why && d.reason)).map((b, i) => (
                 <p key={i} className="text-2xs text-dim">
-                  The {INDEX_LABEL[b.index]} {b.side === "bull" ? "bullish" : "bearish"} setup is otherwise valid, but 1 lot risks ≈ {rupees(b.size.risk_per_lot)} — above your
-                  per-trade limit ({rupees(b.size.budget)}).
+                  The {INDEX_LABEL[b.index]} {b.side === "bull" ? "bullish" : "bearish"} setup is otherwise valid, but{" "}
+                  {b.why ?? `1 lot risks ≈ ${rupees(b.size.risk_per_lot)} — above your per-trade limit (${rupees(b.size.budget)})`}.
                 </p>
               ))
             : null}
           {snap.account?.capital_is_default && !compact ? (
-            <p className="text-2xs text-dim">Sizing assumes ₹1,00,000 capital — set the TRADING_CAPITAL repo variable to yours.</p>
+            <p className="text-2xs text-dim">
+              Sizing uses the default capital and risk rules — set yours on the <Link href="/settings" className="underline">Settings</Link> page.
+            </p>
           ) : null}
         </div>
       </div>

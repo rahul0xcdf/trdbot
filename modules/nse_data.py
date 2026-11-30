@@ -11,7 +11,11 @@ Every function is defensive: any failure returns None and logs a clear
 [ERROR] line prefixed with the function name. One bad fetch never raises.
 """
 
+from __future__ import annotations
+
 import time
+from datetime import datetime
+
 import requests
 
 TIMEOUT = 10
@@ -437,12 +441,64 @@ def _num(v):
         return None
 
 
+GIFT_CARRY = 0.045  # fallback annual futures premium over spot (net of dividends)
+
+
+def gift_implied(last: float, expiry: str | None, now: datetime | None = None) -> dict | None:
+    """
+    What a GIFT Nifty print implies for NIFTY's next open.
+
+    GIFT Nifty is a FUTURE and its own "% change" is measured from GIFT's
+    previous session close (≈ 2:45 AM IST), so it misses the whole US
+    session and says nothing about the gap versus NSE's 3:30 PM close.
+    Compare it instead with NSE's NIFTY future of the SAME expiry at the
+    last NSE close (the futures premium cancels out):
+
+        gap % = GIFT last / NSE future close − 1;  open ≈ spot close × (1 + gap)
+
+    Falls back to spot close × carry when the bhavcopy is unavailable.
+    """
+    from datetime import datetime, timedelta
+    import pytz
+    from modules import orderflow  # lazy: orderflow imports this module
+    now = now or datetime.now(pytz.timezone("Asia/Kolkata"))
+    today = now.date()
+    # Before today's close, the reference session is the previous one.
+    upto = today if (now.hour, now.minute) >= (15, 30) else today - timedelta(days=1)
+    exp = _parse_date(expiry) if expiry else None
+    day, bhav = orderflow.latest_bhav(upto)
+    rows = (bhav or {}).get("NIFTY") or []
+    row = None
+    if rows:
+        row = next((r for r in rows if exp and r["expiry"] == exp), None) or \
+              next((r for r in rows if exp and (r["expiry"].year, r["expiry"].month) == (exp.year, exp.month)), None)
+    if row and row.get("close") and row.get("spot"):
+        gap = (last / row["close"] - 1) * 100
+        return {"gap_pct": round(gap, 2), "open": round(row["spot"] * (1 + gap / 100), 1),
+                "ref_close": row["spot"], "ref_future": row["close"], "ref_day": day.isoformat(),
+                "method": f"vs NSE NIFTY {row['expiry']:%b} future close {row['close']:,.1f} on {day:%d %b}"}
+    n = (get_index_board() or {}).get("NIFTY 50") or {}
+    in_session = (9, 15) <= (now.hour, now.minute) < (15, 30)
+    # allIndices: before the open "last" IS the previous close; during the session use prev_close.
+    spot = (n.get("prev_close") if in_session else n.get("last")) or n.get("last")
+    if not spot:
+        return None
+    t = max(((exp - today).days if exp else 30), 0) / 365
+    fair = spot * (1 + GIFT_CARRY * t)
+    gap = (last / fair - 1) * 100
+    return {"gap_pct": round(gap, 2), "open": round(spot * (1 + gap / 100), 1), "ref_close": spot,
+            "ref_future": round(fair, 1), "ref_day": None,
+            "method": f"vs NIFTY close {spot:,.1f} plus ~{GIFT_CARRY * 100:.1f}%/yr futures premium (bhavcopy unavailable)"}
+
+
 def get_gift_nifty() -> dict | None:
     """
     Live GIFT Nifty (NSE IX near-month future) from NSE's marketStatus feed.
-    {last, change, change_pct, as_of, expiry}. Note it's a FUTURE, so its
-    price carries a premium over Nifty spot — read change_pct, not the
-    raw gap to the spot close.
+
+    {last, change_pct, implied_open, gift_change_pct, as_of, expiry, basis}
+    change_pct is the IMPLIED GAP versus NIFTY's last NSE close (see
+    gift_implied) — what traders mean by "GIFT Nifty indicates +0.5%".
+    GIFT's own day change is kept as gift_change_pct.
     """
     data = _fetch_json("/api/marketStatus")
     g = (data or {}).get("giftnifty") or {}
@@ -450,14 +506,27 @@ def get_gift_nifty() -> dict | None:
     if last is None:
         print("[ERROR] get_gift_nifty: no GIFT Nifty in marketStatus")
         return None
+    own = _num(g.get("PERCHANGE"))
     result = {
         "last": last,
         "change": _num(g.get("DAYCHANGE")),
-        "change_pct": _num(g.get("PERCHANGE")),
+        "change_pct": own,
+        "gift_change_pct": own,
         "as_of": g.get("TIMESTMP"),
         "expiry": g.get("EXPIRYDATE"),
+        "implied_open": None,
+        "basis": "GIFT Nifty's own change since its last session (implied gap unavailable)",
     }
-    print(f"[OK] get_gift_nifty: {last} ({result['change_pct']}%) at {result['as_of']}")
+    try:
+        imp = gift_implied(last, g.get("EXPIRYDATE"))
+    except Exception as e:
+        print(f"[WARN] get_gift_nifty: implied gap failed: {e}")
+        imp = None
+    if imp:
+        result.update(change_pct=imp["gap_pct"], change=round(imp["open"] - imp["ref_close"], 1),
+                      implied_open=imp["open"], ref_close=imp["ref_close"], basis=imp["method"])
+    print(f"[OK] get_gift_nifty: {last} → implied gap {result['change_pct']}% "
+          f"(GIFT own {own}%) at {result['as_of']}")
     return result
 
 

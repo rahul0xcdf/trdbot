@@ -123,6 +123,26 @@ class Paper(unittest.TestCase):
         self.assertEqual(s["instruments"], ["NIFTY", "BANKNIFTY"])
         self.assertEqual(s["strategies"], strategies.ALL)
 
+    def test_small_account_takes_the_minimum_ticket_inside_the_loss_room(self):
+        # ₹20,000 account, 5% target (₹1,000): a 60-pt NIFTY stop risks more than that on every strike,
+        # so the desk takes 1 lot on the cheapest-risk strike while it fits today's loss room.
+        now = datetime(2026, 11, 25, 10, 30, tzinfo=IST)
+        chain = lab.model_chain("NIFTY", 26000, now, 14)
+        s = paper.settings_from({})
+        args = ("NIFTY", "bull", chain, 26000, 25940, 26150, now, s, 20000, 14)
+        none, why, tried = paper.choose_option(*args)                  # no ceiling → old behaviour
+        self.assertIsNone(none)
+        self.assertIn("per-trade limit", why)
+        pick, _, tried = paper.choose_option(*args, ceiling=2000)
+        self.assertTrue(pick["min_lot"])
+        over = [t for t in tried if t.get("over_risk")]
+        self.assertEqual(pick["risk_rs"], min(t["risk_rs"] for t in over))
+        self.assertGreater(pick["risk_rs"], 1000)
+        self.assertLessEqual(pick["risk_rs"], 2000)
+        none, why, _ = paper.choose_option(*args, ceiling=500)          # after a loss: no room left
+        self.assertIsNone(none)
+        self.assertIn("loss room", why)
+
     def test_target_needs_room(self):
         obs = [("4H supply zone", 105.0, True), ("day high", 112.0, False)]
         t, why, rr = paper.pick_target("bull", 100.0, 5.0, obs, 1.5)

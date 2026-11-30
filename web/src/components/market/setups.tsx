@@ -207,14 +207,24 @@ export function OptionBlock({ sc }: { sc: Scenario }) {
         Premium (est.) ₹{p.entry} → SL ₹{p.stop} · T1 ₹{p.t1} · T2 ₹{p.t2}
       </p>
       <p className="mt-1 text-xs">
-        {z.lots >= 1 ? (
+        {z.lots >= 1 && z.min_lot ? (
+          <span className="text-ink-2">
+            Size <span className="num text-ink">1 lot</span> ({o.lot} qty) · risk ≈ <span className="num">{rupees(z.risk_total)}</span>
+            {z.risk_pct_of_capital != null ? <span className="num"> ({z.risk_pct_of_capital}% of capital)</span> : null}{" "}
+            <span className="text-dim">
+              — the smallest trade: above your {rupees(z.budget)} per-trade target, inside your {rupees(z.ceiling)} daily loss limit
+            </span>
+          </span>
+        ) : z.lots >= 1 ? (
           <span className="text-ink-2">
             Size <span className="num text-ink">{z.lots} lot</span> ({z.lots * o.lot} qty) · risk ≈ <span className="num">{rupees(z.risk_total)}</span>{" "}
             <span className="text-dim">(≤ {rupees(z.budget)} max)</span>
           </span>
         ) : (
           <span className="text-down">
-            1 lot risks ≈ {rupees(z.risk_per_lot)} &gt; your max {rupees(z.budget)} → no trade at this capital (needs ≥ {rupees(z.capital_for_1_lot)})
+            {sc.size_reason
+              ? `No trade at this capital — ${sc.size_reason}`
+              : `1 lot risks ≈ ${rupees(z.risk_per_lot)} > your max ${rupees(z.budget)} → no trade at this capital (needs ≥ ${rupees(z.capital_for_1_lot)})`}
           </span>
         )}
       </p>

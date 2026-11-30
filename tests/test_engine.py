@@ -93,16 +93,36 @@ class Options(unittest.TestCase):
         self.assertTrue(-0.55 < p["delta"] < -0.4)
         self.assertLess(c["theta"], 0)
 
-    def test_sizing_caps_risk_at_one_percent(self):
-        s = opt.size_position(risk_pts=10, lot=65, capital=200000, risk_pct=5)
-        self.assertEqual(s["budget"], 2000)           # 5% request clamped to 1%
+    def test_sizing_uses_the_per_trade_target(self):
+        s = opt.size_position(risk_pts=10, lot=65, capital=200000, risk_pct=1)
+        self.assertEqual(s["budget"], 2000)
         self.assertEqual(s["lots"], 2)                # 750 per lot → 2 lots
         self.assertLessEqual(s["risk_total"], 2000)
+        self.assertFalse(s["min_lot"])
 
-    def test_sizing_zero_lots_when_one_lot_too_big(self):
+    def test_sizing_zero_lots_when_one_lot_too_big_and_no_ceiling(self):
         s = opt.size_position(risk_pts=30, lot=65, capital=100000, risk_pct=1)
         self.assertEqual(s["lots"], 0)
+        self.assertEqual(s["blocked"], "risk")
         self.assertGreater(s["capital_for_1_lot"], 100000)
+
+    def test_small_account_gets_the_minimum_ticket_inside_the_daily_limit(self):
+        # ₹20,000, 5% target (₹1,000), 10% daily limit (₹2,000); 1 lot risks 26×65+100 = ₹1,790
+        s = opt.size_position(risk_pts=26, lot=65, capital=20000, risk_pct=5, ceiling_pct=10,
+                              premium=150, max_capital_pct=80)
+        self.assertEqual((s["lots"], s["min_lot"], s["blocked"]), (1, True, None))
+        self.assertEqual(s["risk_total"], 1790)
+        self.assertAlmostEqual(s["risk_pct_of_capital"], 8.95, delta=0.06)   # 1,790 / 20,000
+        # above the daily limit → no trade
+        s = opt.size_position(risk_pts=40, lot=65, capital=20000, risk_pct=5, ceiling_pct=10)
+        self.assertEqual((s["lots"], s["blocked"]), (0, "risk"))
+
+    def test_sizing_blocks_a_lot_the_account_cannot_pay_for(self):
+        # BANK NIFTY monthly: ₹1,200 premium × 30 = ₹36,000 > 80% of ₹20,000
+        s = opt.size_position(risk_pts=20, lot=30, capital=20000, risk_pct=5, ceiling_pct=10,
+                              premium=1200, max_capital_pct=80)
+        self.assertEqual((s["lots"], s["blocked"]), (0, "capital"))
+        self.assertEqual(s["cost_per_lot"], 36000)
 
     def test_expiry_rolls_on_expiry_day(self):
         exps = [date(2026, 12, 1), date(2026, 12, 8)]
@@ -116,8 +136,10 @@ class Options(unittest.TestCase):
         rows = [{"strike": k, "CE": {"ltp": 10, "bid": 9.9, "ask": 10.1, "oi": 1000, "volume": 10, "iv": 13}}
                 for k in range(24000, 26050, 50)]
         cands = opt.compare_strikes(rows, "CE", 25000, 25000, 5 / 365, 13, 50)
-        self.assertEqual([c["label"] for c in cands], ["ATM", "1 ITM", "2 ITM"])
-        self.assertTrue(all(c["strike"] <= 25000 for c in cands))
+        self.assertEqual([c["label"] for c in cands], ["ATM", "1 ITM", "2 ITM", "1 OTM"])
+        self.assertTrue(all(c["strike"] <= 25050 for c in cands))       # at most one strike OTM
+        self.assertNotEqual(opt.pick(cands)["label"], "1 OTM")           # OTM is never the first choice
+        self.assertEqual([c["label"] for c in opt.preference(cands)][:2], ["1 ITM", "ATM"])
 
 
 class Planner(unittest.TestCase):
@@ -158,14 +180,34 @@ class Planner(unittest.TestCase):
                 [(100.8, 101, 100.2, 100.6)] +                 # retest within tolerance → fill
                 [(100.6, 104.5, 100.5, 104.2)] +               # T1
                 [(104.2, 104.4, 103.5, 103.8)])
-        st = planner.evaluate_plan(sc, bars(rows))
+        st = planner.evaluate_plan(sc, bars(rows), opening_range=False)
         self.assertEqual(st["status"], "T1 hit")
 
     def test_evaluate_plan_stop(self):
         sc = {"side": "bull", "entry": 100.0, "stop": 98.0, "t1": 104.0, "t2": 106.0}
         rows = [(99, 99.5, 98.8, 99.2)] * 3 + [(99.5, 101, 99.4, 100.8)] * 3 + [(100.8, 101, 100.2, 100.6)] + \
                [(100.6, 100.7, 97.5, 97.8)]
-        self.assertEqual(planner.evaluate_plan(sc, bars(rows))["status"], "stopped out")
+        self.assertEqual(planner.evaluate_plan(sc, bars(rows), opening_range=False)["status"], "stopped out")
+
+    def test_opening_range_gate_skips_a_trigger_inside_the_opening_range(self):
+        # 30 Nov 2026 in miniature: the 8:45 trigger (100) sits inside the 9:15–9:45 range (98.5–102).
+        # Without the gate it fills at 9:45 and the 10:00 dip stops it out; with the gate the trigger
+        # becomes the range high (102), fills on the later breakout and runs.
+        sc = {"side": "bull", "entry": 100.0, "stop": 98.0, "t1": 103.0, "t2": 106.0}
+        rows = ([(99.6, 100.8, 99.4, 100.5), (100.5, 102.0, 100.4, 101.6), (101.6, 101.8, 100.9, 101.0),   # 9:15
+                 (101.0, 101.4, 100.3, 100.6), (100.6, 101.2, 100.2, 100.9), (100.9, 101.1, 100.1, 100.4),   # 9:30
+                 (100.4, 100.6, 99.8, 100.1), (100.1, 100.2, 97.6, 97.9), (97.9, 99.0, 97.7, 98.8)]          # 9:45 → dip
+                + [(98.8, 100.5, 98.6, 100.2)] * 3                                                            # 10:00
+                + [(100.2, 102.4, 100.1, 102.3), (102.3, 102.6, 102.0, 102.4), (102.4, 102.7, 102.1, 102.5)]  # 10:15 close > 102
+                + [(102.5, 102.6, 101.9, 102.4)]                                                              # 10:30 retest
+                + [(102.4, 105.5, 102.3, 105.2)] * 3 + [(105.2, 106.4, 105.0, 106.2)])                        # → T1, T2
+        day = bars(rows)
+        self.assertEqual(planner.evaluate_plan(sc, day, opening_range=False)["status"], "stopped out")
+        st = planner.evaluate_plan(sc, day)
+        self.assertTrue(st["levels"]["gated"])
+        self.assertEqual((st["levels"]["entry"], st["levels"]["stop"]), (102.0, 100.0))
+        self.assertEqual(st["levels"]["t1"], 106.0)          # 103 was < 1R above 102 → measured 2R / 3R
+        self.assertIn(st["status"], ("T1 hit", "T2 hit"))
 
     def test_conflict_means_no_best(self):
         good = {"side": "bull", "rr_ok": True, "rr1": 2.5, "sizing_ok": True, "option": {"x": 1}}
@@ -183,14 +225,32 @@ class Planner(unittest.TestCase):
         d = planner.decide({"NIFTY": {"bull": good, "bear": bear}}, {"NIFTY": {"bias": "Bullish", "score": 4}}, 13, "pre")
         self.assertEqual(d["best"][2], "bull")
         self.assertIn(d["confidence"], ("Low", "Medium"))   # never High before the open
-        self.assertTrue(d["action"].startswith("WAIT"))
+        self.assertEqual(d["action"], "BUY CE on confirmation")
 
-    def test_account_risk_hard_cap(self):
-        os.environ["RISK_PCT"] = "3"
+    def test_size_block_reason_is_the_real_reason(self):
+        sz = opt.size_position(risk_pts=40, lot=65, capital=20000, risk_pct=5, ceiling_pct=10)
+        blocked = {"side": "bull", "rr_ok": True, "rr1": 2, "sizing_ok": False,
+                   "option": {"size": sz}, "size_reason": "one NIFTY 50 lot risks ₹2,700 — more than your daily loss limit"}
+        d = planner.decide({"NIFTY": {"bull": blocked, "bear": {}}}, {"NIFTY": {"bias": "Bullish", "score": 3}}, 14, "pre")
+        self.assertEqual(d["action"], "NO TRADE")
+        self.assertIn("setup is valid", d["reason"])
+        self.assertIn("₹2,700", d["reason"])
+
+    def test_account_reads_settings_then_env_then_defaults(self):
+        for k in ("TRADING_CAPITAL", "RISK_PCT", "DAILY_LOSS_PCT"):
+            os.environ.pop(k, None)
+        a = planner.account(saved={})
+        self.assertEqual((a["capital"], a["risk_pct"], a["daily_loss_pct"]), (20000, 5, 10))
+        self.assertTrue(a["capital_is_default"])
+        os.environ["TRADING_CAPITAL"], os.environ["RISK_PCT"] = "50000", "3"
         try:
-            self.assertEqual(planner.account()["risk_pct"], 1.0)
+            a = planner.account(saved={})
+            self.assertEqual((a["capital"], a["risk_pct"], a["source"]), (50000, 3, "repo variable"))
+            a = planner.account(saved={"capital": 30000, "risk_per_trade_pct": 4, "daily_loss_limit_pct": 8})
+            self.assertEqual((a["capital"], a["risk_pct"], a["daily_loss_pct"], a["source"]),
+                             (30000, 4, 8, "website settings"))
         finally:
-            del os.environ["RISK_PCT"]
+            del os.environ["TRADING_CAPITAL"], os.environ["RISK_PCT"]
 
 
 class Calendar(unittest.TestCase):
