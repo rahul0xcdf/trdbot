@@ -37,6 +37,26 @@ const MetricZ = z.object({
   source: z.string().optional(),
 });
 
+/** Live desk payload (live.py). Loose inside, strict on the envelope. */
+export const DeskIn = z.object({
+  kind: z.literal("desk"),
+  schema: z.number().int().min(1),
+  generated_at: z.string().refine((s) => !Number.isNaN(Date.parse(s)), "generated_at must be an ISO time"),
+  mode: z.enum(["live", "pre", "eod"]),
+  indices: z.record(z.string(), z.any()),
+  paper: z.record(z.string(), z.any()),
+  trades: z.array(z.object({ id: z.string().min(3).max(64), date: z.string(), key: z.string(), status: z.string() }).passthrough()).max(50).optional(),
+  history: z.array(z.object({ id: z.string().min(3).max(64), date: z.string(), key: z.string(), status: z.string() }).passthrough()).max(2000).nullable().optional(),
+}).passthrough();
+
+/** Strategy lab report (tools/strategy_lab.py). */
+export const LabIn = z.object({
+  kind: z.literal("lab"),
+  ok: z.literal(true),
+  generated_at: z.string().refine((s) => !Number.isNaN(Date.parse(s)), "generated_at must be an ISO time"),
+  strategies: z.array(z.record(z.string(), z.any())).max(30),
+}).passthrough();
+
 export const MetricsIn = z.object({
   kind: z.literal("metrics"),
   rows: z.array(MetricZ).max(5000),

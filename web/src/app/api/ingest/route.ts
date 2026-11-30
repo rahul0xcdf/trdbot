@@ -1,13 +1,15 @@
 import { revalidatePath } from "next/cache";
 import { getStore, isDemo } from "@/lib/store";
-import { MetricsIn, SnapshotIn, toMetricRows, toSnapshot, tokenOk } from "@/lib/ingest";
+import { DeskIn, LabIn, MetricsIn, SnapshotIn, toMetricRows, toSnapshot, tokenOk } from "@/lib/ingest";
+import type { DeskPayload, LabReport } from "@/lib/desk-types";
 
 export const dynamic = "force-dynamic";
 
 /**
  * POST /api/ingest — called by the Python engine (modules/publish.py).
  * Auth: Authorization: Bearer <INGEST_TOKEN>.
- * Body: a snapshot payload, or {kind: "metrics", rows: [...]} from tools/backfill_web.py.
+ * Body: a snapshot payload, {kind: "metrics", rows: [...]} from tools/backfill_web.py,
+ * or {kind: "desk", ...} from live.py (live desk + paper trades).
  */
 export async function POST(req: Request) {
   if (!tokenOk(req.headers.get("authorization"), process.env.INGEST_TOKEN)) {
@@ -20,6 +22,20 @@ export async function POST(req: Request) {
     return Response.json({ error: "invalid JSON" }, { status: 400 });
   }
   const store = await getStore();
+
+  if ((body as { kind?: string })?.kind === "desk") {
+    const d = DeskIn.safeParse(body);
+    if (!d.success) return Response.json({ error: "invalid desk payload", issues: d.error.issues.slice(0, 5) }, { status: 422 });
+    await store.putDesk(d.data as unknown as DeskPayload);
+    return Response.json({ ok: true, id: `desk:${d.data.generated_at}`, storage: store.kind });
+  }
+
+  if ((body as { kind?: string })?.kind === "lab") {
+    const l = LabIn.safeParse(body);
+    if (!l.success) return Response.json({ error: "invalid lab report", issues: l.error.issues.slice(0, 5) }, { status: 422 });
+    await store.putLab(l.data as unknown as LabReport);
+    return Response.json({ ok: true, id: `lab:${l.data.generated_at}`, storage: store.kind });
+  }
 
   if ((body as { kind?: string })?.kind === "metrics") {
     const m = MetricsIn.safeParse(body);

@@ -1,0 +1,86 @@
+name: Live Desk
+
+# Paper-trades NIFTY / BANK NIFTY options on the live market with 9 strategies
+# side by side and keeps the website's Desk / Order flow / Paper / Report pages
+# current (live.py). Started by the 8:45 AM pre-market report every trading day.
+#
+# A GitHub job can run at most 6 hours, so the day is split in two legs:
+#   leg 1  ~8:47 → 12:30  (publishes the pre-open read, trades from 9:15, books leg 2 at 12:20)
+#   leg 2  12:31 → 15:35  (resumes leg 1's book from the website, squares off,
+#                          sends the day's leaderboard, runs the strategy lab,
+#                          commits data/paper/journal.json)
+# Manual: leg = once (one analysis cycle now) or lab (strategy lab report only).
+run-name: "🖥️ desk · ${{ inputs.leg }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      leg:
+        description: "1 = morning, 2 = afternoon, once = one cycle now, lab = strategy report"
+        required: true
+        default: "once"
+        type: choice
+        options: ["1", "2", "once", "lab"]
+
+jobs:
+  desk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    permissions:
+      contents: write   # leg 2 commits the paper-trading journal
+      actions: write    # leg 1 starts leg 2
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run the desk
+        env:
+          PYTHONUNBUFFERED: "1"
+          DESK_LEG: ${{ inputs.leg }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID:   ${{ secrets.TELEGRAM_CHAT_ID }}
+          WEB_INGEST_URL:     ${{ secrets.WEB_INGEST_URL }}
+          WEB_INGEST_TOKEN:   ${{ secrets.WEB_INGEST_TOKEN }}
+          GITHUB_TOKEN:       ${{ secrets.GITHUB_TOKEN }}
+          # Fallback when the website's Settings page hasn't been saved yet.
+          PAPER_CAPITAL:      ${{ vars.PAPER_CAPITAL }}
+          NIFTY_LOT:          ${{ vars.NIFTY_LOT }}
+          BANKNIFTY_LOT:      ${{ vars.BANKNIFTY_LOT }}
+        run: |
+          case "$DESK_LEG" in
+            1)    LIVE_UNTIL=12:30 LEG2_AT=12:20 python live.py ;;
+            2)    LIVE_FROM=12:31 LIVE_UNTIL=15:35 python live.py
+                  python tools/strategy_lab.py 40 || echo "[WARN] strategy lab failed (non-fatal)" ;;
+            once) python live.py --once ;;
+            lab)  python tools/strategy_lab.py 40 ;;
+          esac
+
+      - name: Persist the paper-trading journal
+        if: always() && inputs.leg == '2' && github.ref_name == github.event.repository.default_branch
+        run: |
+          git config user.name "market-bot[actions]"
+          git config user.email "actions@users.noreply.github.com"
+          git add -f data/paper/journal.json 2>/dev/null || true
+          if git diff --cached --quiet; then
+            echo "No journal changes"
+          else
+            git commit -m "chore: paper journal ($(date -u +%F))"
+            git pull --rebase origin main || true
+            git push origin HEAD:main || echo "[WARN] journal push failed (non-fatal)"
+          fi
+
+      - name: Notify on failure
+        if: failure()
+        run: |
+          curl -s -o /dev/null -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
+            -d chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
+            -d text="⚠️ Live Desk failed (leg ${{ inputs.leg }}). Check: ${{ github.server_url }}/${{ github.repository }}/actions"

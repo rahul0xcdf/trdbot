@@ -1,7 +1,8 @@
 import { isoDateIST } from "../format";
 import { toMeta } from "../derive";
 import type { MetricRow, Session, Snapshot, SnapshotMeta } from "../types";
-import type { ListFilter, Store } from "./types";
+import type { DeskPayload, LabReport, PaperSettings, PaperTrade } from "../desk-types";
+import { splitDesk, type ListFilter, type Store } from "./types";
 
 /** In-memory store. Also the base for the file store and the demo store. */
 export class MemoryStore implements Store {
@@ -10,6 +11,10 @@ export class MemoryStore implements Store {
   protected snaps = new Map<string, Snapshot>();
   protected metrics = new Map<string, MetricRow>();
   protected rev = 0;
+  protected desk: DeskPayload | null = null;
+  protected trades = new Map<string, PaperTrade>();
+  protected settings: { settings: Partial<PaperSettings>; updated_at: string } | null = null;
+  protected lab: LabReport | null = null;
 
   async putSnapshot(s: Snapshot) {
     this.snaps.set(s.id, s);
@@ -50,6 +55,33 @@ export class MemoryStore implements Store {
   async version() {
     const newest = this.sorted()[0];
     return `${this.kind}:${this.rev}:${newest?.id ?? "none"}`;
+  }
+  async putDesk(p: DeskPayload) {
+    const { latest, trades } = splitDesk(p);
+    this.desk = latest;
+    trades.forEach((t) => this.trades.set(t.id, t));
+    await this.persist();
+  }
+  async getDesk() {
+    return this.desk;
+  }
+  async listTrades(limit = 500) {
+    return [...this.trades.values()].sort((a, b) => (a.id < b.id ? 1 : -1)).slice(0, limit);
+  }
+  async getSettings() {
+    return this.settings;
+  }
+  async putSettings(s: Partial<PaperSettings>) {
+    this.settings = { settings: s, updated_at: new Date().toISOString() };
+    this.rev++;
+    await this.persist();
+  }
+  async putLab(r: LabReport) {
+    this.lab = r;
+    await this.persist();
+  }
+  async getLab() {
+    return this.lab;
   }
   protected async persist() {}
 }

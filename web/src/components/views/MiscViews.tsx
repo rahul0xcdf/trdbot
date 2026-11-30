@@ -1,4 +1,5 @@
 "use client";
+import { EventImpact } from "../desk/events";
 import Link from "next/link";
 import { ArrowDown, ArrowUp, X } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -62,6 +63,9 @@ export function CalendarView() {
       <PageHeader kicker="Calendar" title={month ? `${month} event calendar` : "Event calendar"} right={m ? <AnalysisStamp snap={m} prefix="Monthly calendar" /> : null}>
         The engine&apos;s volatility calendar — RBI, Fed, US &amp; India data, expiries, results and holidays, rated HIGH / MEDIUM / LOW impact.
       </PageHeader>
+      <div className="mb-4 lg:mb-5">
+        <EventImpact />
+      </div>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:gap-5">
         <Panel>
           <PanelHead title="This month" right={<Tag kind="engine" />} />

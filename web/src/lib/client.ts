@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { livePollMs, marketClock } from "./market-hours";
+import type { DeskPayload, PaperSettings, PaperTrade } from "./desk-types";
 import type { CandleSeries, Quote, TerminalState } from "./types";
 
 /* ── Terminal state (engine snapshots) ───────────────────────────────────── */
@@ -141,4 +142,67 @@ export function useNow(ms = 15_000) {
     return () => clearInterval(id);
   }, [ms]);
   return now;
+}
+
+/* ── Live desk (live.py) ─────────────────────────────────────────────────── */
+
+
+interface DeskStore {
+  desk: DeskPayload | null;
+  loaded: boolean;
+  error: string | null;
+  fetchedAt: number;
+  poll: () => Promise<void>;
+}
+
+export const useDeskStore = create<DeskStore>((set, get) => ({
+  desk: null,
+  loaded: false,
+  error: null,
+  fetchedAt: 0,
+  poll: async () => {
+    const cur = get().desk;
+    try {
+      const r = await fetch(`/api/desk${cur ? `?v=${encodeURIComponent(cur.generated_at)}` : ""}`, { cache: "no-store" });
+      const j = (await r.json()) as { desk?: DeskPayload | null; unchanged?: boolean; error?: string };
+      if (j.unchanged) set({ loaded: true, error: null, fetchedAt: Date.now() });
+      else set({ desk: j.desk ?? null, loaded: true, error: j.error ?? null, fetchedAt: Date.now() });
+    } catch (e) {
+      set({ loaded: true, error: (e as Error).message });
+    }
+  },
+}));
+
+/** The latest desk payload, polled every 30 s (and on tab focus) while a desk page is open. */
+export function useDesk() {
+  const s = useDeskStore();
+  useEffect(() => {
+    const poll = useDeskStore.getState().poll;
+    poll();
+    const id = setInterval(poll, 30_000);
+    const onVis = () => document.visibilityState === "visible" && poll();
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, []);
+  return s;
+}
+
+export function usePaperTrades() {
+  const r = usePolled<{ trades: PaperTrade[]; error?: string }>("/api/paper/trades?limit=1000", 60_000);
+  return { trades: r.data?.trades ?? [], loading: r.loading, error: r.error ?? r.data?.error ?? null, reload: r.reload };
+}
+
+export function usePaperSettings() {
+  return usePolled<{ settings: Partial<PaperSettings> | null; updated_at: string | null; protected: boolean; error?: string }>(
+    "/api/paper/settings",
+    10 * 60_000,
+  );
+}
+
+export function useLab() {
+  const r = usePolled<{ lab: import("./desk-types").LabReport | null; error?: string }>("/api/lab", 10 * 60_000);
+  return { lab: r.data?.lab ?? null, loading: r.loading, error: r.error ?? r.data?.error ?? null };
 }

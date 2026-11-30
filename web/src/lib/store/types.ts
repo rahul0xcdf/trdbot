@@ -1,3 +1,4 @@
+import type { DeskPayload, LabReport, PaperSettings, PaperTrade } from "../desk-types";
 import type { MetricRow, Session, Snapshot, SnapshotMeta } from "../types";
 
 export interface ListFilter {
@@ -20,4 +21,22 @@ export interface Store {
   listMetrics(limit?: number): Promise<MetricRow[]>;
   /** Changes whenever anything new is stored — lets clients skip unchanged polls. */
   version(): Promise<string>;
+  /** Live desk: latest payload (trades stripped) + paper trades upserted from it. */
+  putDesk(p: DeskPayload): Promise<void>;
+  getDesk(): Promise<DeskPayload | null>;
+  listTrades(limit?: number): Promise<PaperTrade[]>;
+  getSettings(): Promise<{ settings: Partial<PaperSettings>; updated_at: string } | null>;
+  putSettings(s: Partial<PaperSettings>): Promise<void>;
+  /** Strategy lab report (tools/strategy_lab.py). */
+  putLab(r: LabReport): Promise<void>;
+  getLab(): Promise<LabReport | null>;
+}
+
+/** Split a desk payload into what is stored as "latest" and the trades to upsert. */
+export function splitDesk(p: DeskPayload): { latest: DeskPayload; trades: PaperTrade[] } {
+  const trades = [...(p.history ?? []), ...(p.trades ?? [])];
+  const latest = { ...p, received_at: new Date().toISOString() };
+  delete latest.history;
+  delete latest.trades;
+  return { latest, trades };
 }

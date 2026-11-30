@@ -241,3 +241,37 @@ export function BiasChip({ bias, size = "md" }: { bias: string | null | undefine
     </Chip>
   );
 }
+
+/* ── Plain-language explainer ────────────────────────────────────────────── */
+
+/** A collapsed "What does this mean?" note under a panel. */
+export function Explain({ title = "What does this mean?", children, className }: { title?: string; children: ReactNode; className?: string }) {
+  return (
+    <details className={clsx("group mx-4 mb-4 rounded-xl border border-line bg-bg-sunk/60 px-3 py-2 text-xs text-ink-2 sm:mx-5", className)}>
+      <summary className="flex cursor-pointer list-none items-center gap-1.5 text-dim select-none hover:text-ink-2">
+        <span className="grid size-4 place-items-center rounded-full border border-line-strong text-[10px] font-semibold">?</span>
+        {title}
+        <span className="ml-auto transition-transform group-open:rotate-90">›</span>
+      </summary>
+      <div className="mt-2 space-y-1.5 leading-relaxed">{children}</div>
+    </details>
+  );
+}
+
+/** −1..+1 tone → a centred bar (bearish left / bullish right). */
+export function ToneBar({ value, className }: { value: number; className?: string }) {
+  const v = Math.max(-1, Math.min(1, value || 0));
+  return (
+    <div className={clsx("relative h-1.5 w-full overflow-hidden rounded-full bg-line", className)} aria-label={`tone ${v.toFixed(2)}`}>
+      <div className="absolute top-0 left-1/2 h-full w-px bg-line-strong" />
+      <div
+        className={clsx("absolute top-0 h-full rounded-full", v >= 0 ? "bg-up" : "bg-down")}
+        style={v >= 0 ? { left: "50%", width: `${v * 50}%` } : { right: "50%", width: `${-v * 50}%` }}
+      />
+    </div>
+  );
+}
+
+export function toneOf(v: number | null | undefined, t = 0.25): "up" | "down" | "neutral" {
+  return v == null ? "neutral" : v >= t ? "up" : v <= -t ? "down" : "neutral";
+}

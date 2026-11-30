@@ -55,6 +55,34 @@ Setup status on the site (Watch → Triggered → Active → Completed / Stopped
 replays live 5-min candles through `planner.evaluate_plan`, ported line for
 line to `src/lib/track.ts` and checked against the Python on 72 cases.
 
+## The live desk (`live.py`, schema `kind: "desk"`)
+
+During market hours the **Live Desk** workflow (`.github/workflows/desk.yml`,
+started by the 8:45 AM report, two legs because a GitHub job is capped at 6 h)
+runs `live.py`, which every ~60 s:
+
+* reads NSE (spot, VIX, option chains, futures OI) and Yahoo (5-min / 1-min / 60-min bars);
+* rebuilds the **4H price-action map** (`modules/structure.py`: swings, BOS / CHoCH,
+  trendlines, supply / demand zones, S/R) every 15 min;
+* reads **order flow** (`modules/orderflow.py`: futures price × OI, option writers by
+  strike, PCR, max pain, straddle range, NSE participant-wise OI, FII/DII cash);
+* writes the analyst note (`modules/desk.py`: scorecard, scenarios, what to watch);
+* builds **event impact** (`modules/event_impact.py`: what each event moves, the
+  if-better / if-worse playbook, and the reaction + headlines once it is out);
+* runs **9 strategies** side by side as paper accounts (`modules/strategies.py`,
+  `modules/paper.py`): every signal is taken with 1 lot (the strategy's own record)
+  and tagged with whether your account rules (Settings) would have allowed it;
+* POSTs the result to `/api/ingest` (`kind: "desk"`) — stored as one row in
+  `desk_state`, its trades upserted into `paper_trades`.
+
+After the close, `tools/strategy_lab.py` replays the last 40 sessions through the
+same rules (modelled option prices) and posts the comparison (`kind: "lab"`).
+
+Pages: **Desk** (4H map + research note), **Flow** (why it's moving), **Paper**
+(leaderboard + each strategy's book), **Report** (which strategy works in this
+market), **Events** (event impact on the Calendar page), **Settings** (capital and
+risk rules, saved to `paper_settings`; the desk reads them when it starts).
+
 ## Live prices on Vercel
 
 Yahoo answers Vercel's Node runtime with HTTP 429. `api/yf.py` is a small
@@ -85,6 +113,8 @@ Next.js on Vercel.
    these environment variables:
    * `DATABASE_URL`: the **pooled** URL from `.env.local` (its host contains `-pooler`).
    * `INGEST_TOKEN`: a long random string, e.g. `openssl rand -hex 32`.
+   * `SETTINGS_PASSCODE` (optional): the passcode the Settings page asks for. Without
+     it, the Settings page accepts `INGEST_TOKEN`.
 3. **GitHub secrets** on the bot repo (Settings → Secrets → Actions):
    * `WEB_INGEST_URL` = `https://<your-app>.vercel.app/api/ingest`
    * `WEB_INGEST_TOKEN` = the same value as `INGEST_TOKEN`
@@ -118,7 +148,12 @@ Without `DATABASE_URL`, snapshots are kept in `web/.data/store.json`. With it (a
 
 | Method | Path | |
 |---|---|---|
-| POST | `/api/ingest` | Engine payload, or `{kind:"metrics", rows:[…]}`. Needs `Authorization: Bearer $INGEST_TOKEN`. |
+| POST | `/api/ingest` | Engine payload, `{kind:"metrics", rows:[…]}`, `{kind:"desk", …}` (live.py) or `{kind:"lab", …}` (strategy lab). Needs `Authorization: Bearer $INGEST_TOKEN`. |
+| GET | `/api/desk?v=` | Latest live-desk payload. `{unchanged:true}` if `v` (its `generated_at`) is current. |
+| GET | `/api/lab` | Latest strategy-lab report. |
+| GET | `/api/paper/trades?limit=` | Every paper trade, newest first. |
+| GET | `/api/paper/book` | Today's desk state + trades (live.py resumes from it). |
+| GET / PUT | `/api/paper/settings` | Paper-trading settings. PUT needs `Authorization: Bearer $SETTINGS_PASSCODE` (falls back to `INGEST_TOKEN`). |
 | GET | `/api/latest?v=` | Latest snapshot per session, timeline, metrics. Returns `{unchanged:true}` if `v` is still current. |
 | GET | `/api/snapshots?session=&from=&to=&limit=` | Snapshot list for History. |
 | GET | `/api/snapshots/:id` | One snapshot, exactly as stored. |

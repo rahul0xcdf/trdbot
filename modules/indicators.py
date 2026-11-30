@@ -62,7 +62,7 @@ def adx(df: pd.DataFrame, n: int = 14) -> pd.Series:
     _atr = atr(df, n)
     plus_di = 100 * plus_dm.ewm(alpha=1 / n, adjust=False).mean() / _atr
     minus_di = 100 * minus_dm.ewm(alpha=1 / n, adjust=False).mean() / _atr
-    dx = 100 * (plus_di - minus_di).abs() / (plus_di + minus_di).replace(0, pd.NA)
+    dx = 100 * (plus_di - minus_di).abs() / (plus_di + minus_di).replace(0, float("nan"))
     return dx.ewm(alpha=1 / n, adjust=False).mean()
 
 

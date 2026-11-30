@@ -7,7 +7,11 @@ import { FileStore } from "./file";
 import { MemoryStore } from "./memory";
 import { PostgresStore } from "./postgres";
 import { databaseConfigured } from "../db";
-import type { Store } from "./types";
+import { splitDesk, type Store } from "./types";
+import type { DeskPayload } from "../desk-types";
+import demoDesk from "@/demo/desk.json";
+import demoLab from "@/demo/lab.json";
+import type { LabReport } from "../desk-types";
 
 export type { Store } from "./types";
 
@@ -25,6 +29,10 @@ class DemoStore extends MemoryStore {
     this.seededFor = key;
     demoSnapshots().forEach((s) => this.snaps.set(s.id, s));
     demoMetrics().forEach((m: MetricRow) => this.metrics.set(m.ts, m));
+    const { latest, trades } = splitDesk({ ...(demoDesk as unknown as DeskPayload), generated_at: new Date().toISOString() });
+    this.desk = latest;
+    trades.forEach((t) => this.trades.set(t.id, t));
+    this.lab = demoLab as unknown as LabReport;
   }
 }
 

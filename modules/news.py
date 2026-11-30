@@ -45,11 +45,11 @@ def _entry_dt(entry) -> datetime | None:
     return None
 
 
-def fetch_indian_news(lookback_hours: float = 12) -> list[dict]:
+def fetch_indian_news(lookback_hours: float = 12, limit: int = _MAX_INDIAN) -> list[dict]:
     """
     Recent Indian market headlines from RSS, last `lookback_hours` only.
 
-    Returns list of {title, source, published}, newest first, capped at 15.
+    Returns list of {title, source, published}, newest first, capped at `limit` (15).
     """
     now = datetime.now(timezone.utc)
     lookback = timedelta(hours=lookback_hours)
@@ -87,7 +87,7 @@ def fetch_indian_news(lookback_hours: float = 12) -> list[dict]:
             continue
 
     items.sort(key=lambda x: x["_sort"], reverse=True)
-    trimmed = [{k: v for k, v in it.items() if k != "_sort"} for it in items[:_MAX_INDIAN]]
+    trimmed = [{k: v for k, v in it.items() if k != "_sort"} for it in items[:limit]]
     print(f"[OK] fetch_indian_news: {len(trimmed)} headlines total")
     return trimmed
 

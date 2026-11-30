@@ -1,5 +1,6 @@
 import { promises as fs } from "fs";
 import path from "path";
+import type { DeskPayload, LabReport, PaperSettings, PaperTrade } from "../desk-types";
 import type { MetricRow, Snapshot } from "../types";
 import { MemoryStore } from "./memory";
 
@@ -22,9 +23,20 @@ export class FileStore extends MemoryStore {
     this.loaded = true;
     try {
       const raw = await fs.readFile(path.join(this.dir, "store.json"), "utf8");
-      const j = JSON.parse(raw) as { snapshots: Snapshot[]; metrics: MetricRow[] };
+      const j = JSON.parse(raw) as {
+        snapshots: Snapshot[];
+        metrics: MetricRow[];
+        desk?: DeskPayload | null;
+        trades?: PaperTrade[];
+        settings?: { settings: Partial<PaperSettings>; updated_at: string } | null;
+        lab?: LabReport | null;
+      };
       j.snapshots.forEach((s) => this.snaps.set(s.id, s));
       j.metrics.forEach((m) => this.metrics.set(new Date(m.ts).toISOString(), m));
+      this.desk = j.desk ?? null;
+      (j.trades ?? []).forEach((t) => this.trades.set(t.id, t));
+      this.settings = j.settings ?? null;
+      this.lab = j.lab ?? null;
     } catch {
       /* first run */
     }
@@ -32,7 +44,14 @@ export class FileStore extends MemoryStore {
   protected async persist() {
     try {
       await fs.mkdir(this.dir, { recursive: true });
-      const body = JSON.stringify({ snapshots: [...this.snaps.values()], metrics: [...this.metrics.values()] });
+      const body = JSON.stringify({
+        snapshots: [...this.snaps.values()],
+        metrics: [...this.metrics.values()],
+        desk: this.desk,
+        trades: [...this.trades.values()],
+        settings: this.settings,
+        lab: this.lab,
+      });
       await fs.writeFile(path.join(this.dir, "store.json"), body);
     } catch (e) {
       console.warn("[store] file persist failed", e);

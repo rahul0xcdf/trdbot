@@ -2,7 +2,8 @@ import type { Pool } from "pg";
 import { getPool } from "../db";
 import { toMeta } from "../derive";
 import type { MetricRow, Session, Snapshot, SnapshotMeta } from "../types";
-import type { ListFilter, Store } from "./types";
+import type { DeskPayload, LabReport, PaperSettings, PaperTrade } from "../desk-types";
+import { splitDesk, type ListFilter, type Store } from "./types";
 
 /**
  * Snapshots and metrics in Lakebase Postgres on Neon (node-postgres, pooled
@@ -111,6 +112,71 @@ export class PostgresStore implements Store {
          from snapshots`,
     );
     return `pg:${rows[0].s}:${rows[0].m}:${rows[0].n}`;
+  }
+
+  async putDesk(p: DeskPayload) {
+    const { latest, trades } = splitDesk(p);
+    await this.q(
+      `insert into desk_state (id, generated_at, payload) values ('latest', $1, $2::jsonb)
+       on conflict (id) do update set generated_at = excluded.generated_at, payload = excluded.payload, received_at = now()`,
+      [latest.generated_at, JSON.stringify(latest)],
+    );
+    if (!trades.length) return;
+    await this.q(
+      `insert into paper_trades (id, trade_date, index_key, status, net_pnl, payload)
+       select * from unnest($1::text[], $2::date[], $3::text[], $4::text[], $5::float8[], $6::jsonb[])
+       on conflict (id) do update set status = excluded.status, net_pnl = excluded.net_pnl,
+         payload = excluded.payload, updated_at = now()`,
+      [
+        trades.map((t) => t.id),
+        trades.map((t) => t.date),
+        trades.map((t) => t.key),
+        trades.map((t) => t.status),
+        trades.map((t) => t.pnl?.net ?? null),
+        trades.map((t) => JSON.stringify(t)),
+      ],
+    );
+  }
+
+  async getDesk() {
+    const rows = await this.q<{ payload: DeskPayload }>(`select payload from desk_state where id = 'latest'`);
+    return rows[0]?.payload ?? null;
+  }
+
+  async listTrades(limit = 500) {
+    const rows = await this.q<{ payload: PaperTrade }>(
+      `select payload from paper_trades order by trade_date desc, id desc limit $1`,
+      [limit],
+    );
+    return rows.map((r) => r.payload);
+  }
+
+  async getSettings() {
+    const rows = await this.q<{ settings: Partial<PaperSettings>; updated_at: Date }>(
+      `select settings, updated_at from paper_settings where id = 1`,
+    );
+    return rows[0] ? { settings: rows[0].settings, updated_at: new Date(rows[0].updated_at).toISOString() } : null;
+  }
+
+  async putSettings(s: Partial<PaperSettings>) {
+    await this.q(
+      `insert into paper_settings (id, settings) values (1, $1::jsonb)
+       on conflict (id) do update set settings = excluded.settings, updated_at = now()`,
+      [JSON.stringify(s)],
+    );
+  }
+
+  async putLab(r: LabReport) {
+    await this.q(
+      `insert into desk_state (id, generated_at, payload) values ('lab', $1, $2::jsonb)
+       on conflict (id) do update set generated_at = excluded.generated_at, payload = excluded.payload, received_at = now()`,
+      [r.generated_at, JSON.stringify(r)],
+    );
+  }
+
+  async getLab() {
+    const rows = await this.q<{ payload: LabReport }>(`select payload from desk_state where id = 'lab'`);
+    return rows[0]?.payload ?? null;
   }
 
   /** Round-trip check for /api/health. */

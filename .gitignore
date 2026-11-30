@@ -21,3 +21,5 @@ data/*.csv
 Thumbs.db
 # website payloads written by DRY_RUN=1 (modules/publish.py)
 data/web/
+# live desk runtime state (CI commits journal.json with git add -f)
+data/paper/

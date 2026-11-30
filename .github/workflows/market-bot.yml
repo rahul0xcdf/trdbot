@@ -103,6 +103,9 @@ jobs:
           # Unset = Telegram only. Publishing never blocks the Telegram send.
           WEB_INGEST_URL:      ${{ secrets.WEB_INGEST_URL }}
           WEB_INGEST_TOKEN:    ${{ secrets.WEB_INGEST_TOKEN }}
+          # The 8:45 report starts the Live Desk workflow (desk.yml); set the repo
+          # variable DESK_AUTOSTART=false to stop that.
+          DESK_AUTOSTART:      ${{ vars.DESK_AUTOSTART }}
           GEMINI_MODEL: >-
             ${{
               github.event.inputs.model ||

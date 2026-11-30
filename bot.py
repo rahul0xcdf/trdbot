@@ -330,6 +330,17 @@ def _skip_if_outside_window() -> bool:
     return True
 
 
+def _start_live_desk():
+    """After the 8:45 report, start the Live Desk (paper trading + live analysis) for the day."""
+    if RUN_TYPE != "premarket" or DRY_RUN or os.environ.get("DESK_AUTOSTART", "").strip().lower() in ("false", "0", "no"):
+        return
+    try:
+        import chain
+        chain._dispatch("desk.yml", {"leg": "1"})
+    except Exception as e:  # never fail the report because of the desk
+        print(f"[WARN] could not start the Live Desk: {e}")
+
+
 def main():
     name, source = config.resolve_strategy_name(VALID_STRATEGIES)
     print(f"\n=== Market Bot — RUN_TYPE={RUN_TYPE} | Strategy={name} (from {source}) ===\n")
@@ -341,6 +352,7 @@ def main():
     try:
         if not _skip_if_outside_window():
             flow()
+            _start_live_desk()
         failed = False
     finally:
         # Book the next report even if this one failed or was skipped, so
