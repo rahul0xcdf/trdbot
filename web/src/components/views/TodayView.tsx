@@ -1,8 +1,8 @@
 "use client";
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { useQuotes } from "@/lib/client";
-import { INDEX_LABEL, SCHEDULED, activePlan, latestScheduled, latestWith, planLevels, setupsOf } from "@/lib/derive";
+import { useDesk, useQuotes } from "@/lib/client";
+import { INDEX_LABEL, SCHEDULED, activePlan, latestScheduled, latestWith, planLevels, replanCurrent, replanLevels, setupsOf } from "@/lib/derive";
 import { dayIST, isoDateIST, num, timeIST } from "@/lib/format";
 import { GLOBAL, INDIA, resolveInstrument } from "@/lib/instruments";
 import type { IndexKey } from "@/lib/types";
@@ -15,6 +15,7 @@ import { IndexCard, indexValue } from "../market/indices";
 import { LevelLadder } from "../market/levels";
 import { OiProfile, chainView } from "../market/options";
 import { PriceChart } from "../market/PriceChart";
+import { ReplanStrip } from "../market/replan";
 import { QuoteRow } from "../market/quotes";
 import { IndexRead } from "../market/read";
 import { NoTradeBand, SetupCard } from "../market/setups";
@@ -38,6 +39,12 @@ export function TodayView() {
   const snap = ap?.snap ?? null;
   const latest = latestScheduled(state);
   const levels = useMemo(() => planLevels(snap?.indices?.[key]?.plan), [snap, key]);
+  // The live desk's re-plan (15-min structure) — today's session only
+  const { desk } = useDesk();
+  const rpAny = desk?.indices?.[key]?.replan ?? null;
+  const rp = rpAny?.as_of && isoDateIST(rpAny.as_of) === isoDateIST(now) && ap?.isToday ? rpAny : null;
+  const cur = replanCurrent(rp);
+  const ladder = useMemo(() => (cur ? replanLevels(cur) : levels), [cur, levels]);
   const items = setupsOf(snap).sort((a, b) => Number(b.best) - Number(a.best) || Number(b.usable) - Number(a.usable));
   const chain = latestWith(state, (s) => (s.indices?.[key]?.chain?.strikes?.length ? s.indices[key]!.chain : null));
   const news = latestWith(state, (s) => s.data?.news);
@@ -142,16 +149,33 @@ export function TodayView() {
 
       {/* ── Chart + levels ───────────────────────────────── */}
       <Panel className="order-5 lg:order-none lg:col-span-2">
-        <PanelHead title={inst.name} href="/charts" sub="Candles from the live feed, levels from your engine's plan" />
-        <PriceChart key={key} instrumentKey={key} levels={levels} height={360} />
+        <PanelHead
+          title={inst.name}
+          href="/charts"
+          sub={rp ? "Candles from the live feed; the plan re-draws on every 15-min structure change" : "Candles from the live feed, levels from your engine's plan"}
+        />
+        <ReplanStrip replan={rp} label={INDEX_LABEL[key]} />
+        <PriceChart key={key} instrumentKey={key} levels={levels} replan={rp} height={360} />
       </Panel>
       <Panel className="order-4 lg:order-none lg:self-start">
         <PanelHead
-          title="Plan levels"
-          sub={snap ? `${INDEX_LABEL[key]} · ${timeIST(snap.generated_at)} ${dayIST(snap.generated_at)}` : undefined}
+          title={cur ? "Live plan levels" : "Plan levels"}
+          sub={
+            cur
+              ? `${INDEX_LABEL[key]} · re-planned ${timeIST(cur.t_from)} (${cur.source === "break" ? "structure break" : cur.source})`
+              : snap
+                ? `${INDEX_LABEL[key]} · ${timeIST(snap.generated_at)} ${dayIST(snap.generated_at)}`
+                : undefined
+          }
           right={<Tag kind="engine" />}
         />
-        <LevelLadder levels={levels} price={v.price} dense maxHeight={392} source={snap ? { id: snap.id, session: snap.session, time: snap.generated_at } : null} />
+        <LevelLadder
+          levels={ladder}
+          price={v.price}
+          dense
+          maxHeight={392}
+          source={!cur && snap ? { id: snap.id, session: snap.session, time: snap.generated_at } : null}
+        />
       </Panel>
 
       {/* ── Decision ─────────────────────────────────────── */}

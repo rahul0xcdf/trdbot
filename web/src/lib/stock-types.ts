@@ -164,6 +164,53 @@ export interface TrackSummary {
   by_third: { from: string; to: string; spread_avg: number | null; spread_pos_pct: number | null }[];
 }
 
+/* ── Event playbook (modules/event_playbook.py) ─────────────────────────── */
+
+export interface PlaybookGroup {
+  /** sector key, "stock" (the reporting company) or "ai" (an AI-read story) */
+  theme: string;
+  label: string;
+  stocks: string[];
+}
+
+export interface PlaybookCase {
+  name: string;
+  summary: string;
+  up: PlaybookGroup[];
+  down: PlaybookGroup[];
+  /** the AI's read of the headlines; null = no read (never guessed) */
+  likely: "likely" | "possible" | "unlikely" | null;
+}
+
+export interface PlaybookEvent {
+  id: string;
+  date: string;
+  time: string | null;
+  event: string;
+  type: string;
+  symbol?: string;
+  impact: "HIGH" | "MEDIUM" | "LOW";
+  est: boolean;
+  focus: string;
+  cases: PlaybookCase[];
+  expect: string | null;
+}
+
+export interface PlaybookStory {
+  topic: string;
+  when: string | null;
+  focus: string | null;
+  cases: PlaybookCase[];
+}
+
+export interface Playbook {
+  events: PlaybookEvent[];
+  stories: PlaybookStory[];
+  ai: boolean;
+  as_of: string;
+  model?: string;
+}
+
 export interface StockRadar {
   kind: "stocks";
   schema: number;
@@ -186,6 +233,7 @@ export interface StockRadar {
   stocks: Record<string, StockDetail>;
   universe: UniverseRow[];
   events: { symbol: string; date: string; what: string }[];
+  playbook?: Playbook | null;
   banned: string[];
   rollover: boolean;
   track: { generated_at: string; test_dates: number; month_model: TrackSummary | null; week_movers: TrackSummary | null; note: string } | null;

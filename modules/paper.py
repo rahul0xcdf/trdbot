@@ -141,9 +141,15 @@ def settings_from(raw: dict | None) -> dict:
     s["instruments"] = [k for k in INDEX_CFG if k in ins] or list(INDEX_CFG)
     from modules import strategies
     ids = s.get("strategies") or strategies.ALL
+    # The website saves the strategies the user could see ("strategies_known"): one added
+    # to the code later (not in that list) runs until the user switches it off.
+    known = (raw or {}).get("strategies_known")
+    if s.get("strategies") and isinstance(known, list) and known:
+        ids = list(ids) + [i for i in strategies.ALL if i not in known]
     s["strategies"] = [i for i in strategies.ALL if i in ids] or strategies.ALL
-    if s.get("primary_strategy") not in strategies.REGISTRY:
-        s["primary_strategy"] = "trend_pullback"
+    # The primary strategy (Telegram alerts with PAPER_TELEGRAM=1) must be one that runs.
+    if s.get("primary_strategy") not in s["strategies"]:
+        s["primary_strategy"] = "trend_pullback" if "trend_pullback" in s["strategies"] else s["strategies"][0]
     return s
 
 
@@ -184,9 +190,21 @@ def intraday_ctx(bars5: pd.DataFrame, now: datetime) -> dict | None:
         "last_t": day.index[-1], "close": float(day["Close"].iloc[-1]),
         "prev": ({"high": float(prev["High"].max()), "low": float(prev["Low"].min()),
                   "close": float(prev["Close"].iloc[-1])} if prev is not None else None),
+        # daily ATR stand-in from the prior sessions in view (live / lab pass the real 14-day one)
+        "atr_d": _sessions_atr([sess[d] for d in prior[-5:]]),
     }
     from modules import strategies
     return strategies.enrich(ctx, hist, now)
+
+
+def _sessions_atr(days: list[pd.DataFrame]) -> float | None:
+    """Average true range of a few sessions built from their intraday candles."""
+    out, pc = [], None
+    for d in days:
+        h, l_, c = float(d["High"].max()), float(d["Low"].min()), float(d["Close"].iloc[-1])
+        out.append(max(h - l_, abs(h - pc), abs(l_ - pc)) if pc is not None else h - l_)
+        pc = c
+    return float(sum(out) / len(out)) if out else None
 
 
 # ── Setups ────────────────────────────────────────────────────────────────────
@@ -1139,6 +1157,11 @@ class Book:
         for m in markets.values():
             if m.get("bars5") is not None and "ctx" not in m:
                 m["ctx"] = intraday_ctx(m["bars5"], now)
+            if m.get("ctx"):  # inputs for the live re-plan (modules/replan.py)
+                for f in ("atr_d", "morning", "prev_d"):
+                    if m.get(f) is not None and m["ctx"].get(f) != m[f]:
+                        m["ctx"][f] = m[f]
+                        m["ctx"].pop("replan", None)
         notes = []
         for i, d in self.desks.items():
             try:

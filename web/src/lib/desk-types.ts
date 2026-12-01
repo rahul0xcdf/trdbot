@@ -256,6 +256,77 @@ export interface DeskIndex {
   watch: string[];
   trade_expiry: string | null;
   trade_expiry_note: string | null;
+  /** The live re-plan (modules/replan.py) — the plan following today's 15-min structure. */
+  replan?: Replan | null;
+}
+
+/* ── Live re-plan (modules/replan.py → live.py) ─────────────────────────── */
+
+export type ReplanSide = "bull" | "bear";
+
+export interface ReplanVersion {
+  t_from: string;
+  t_to?: string | null;
+  /** what created it: "8:45 plan" | "break" | "BOS" | "CHoCH" | "entry" | "T1 hit" | "chop" | "missed" | exit reasons */
+  source: string;
+  side?: ReplanSide | "both" | null;
+  trigger?: number;
+  stop?: number;
+  t1?: number;
+  t2?: number | null;
+  /** the level whose 15-min close beyond flips the plan */
+  flip?: number | null;
+  /** waiting | armed | no room | entered | T1 hit | missed | chop | closed — … */
+  status: string;
+  note?: string | null;
+  text?: string | null;
+  need_break?: boolean;
+  plans?: { side: ReplanSide; trigger: number; stop: number; t1: number; t2: number | null }[];
+}
+
+export interface ReplanEvent {
+  t: string;
+  kind: "BOS" | "CHoCH" | "break";
+  dir: "up" | "down";
+  level: number;
+  protect: number | null;
+}
+
+export interface ReplanTrade {
+  side: ReplanSide;
+  entry: number;
+  stop: number;
+  risk: number;
+  t1: number | null;
+  t2: number | null;
+  fill_t: string;
+  exit?: number | null;
+  exit_t?: string | null;
+  why?: string | null;
+  pts?: number | null;
+  r?: number | null;
+  source: string;
+  trigger: number;
+  t1_hit?: boolean;
+  pts_now?: number | null;
+}
+
+export interface Replan {
+  /** waiting | watching | in trade | chop | done */
+  state: string;
+  summary: string | null;
+  trend: number;
+  flips: number;
+  range: { high: number | null; low: number | null } | null;
+  as_of: string;
+  sl_buf: number | null;
+  params: { tf: number; k: number; min_rr: number; max_flips: number | null };
+  versions: ReplanVersion[];
+  events: ReplanEvent[];
+  trades: ReplanTrade[];
+  open_trade: ReplanTrade | null;
+  plan: Partial<ReplanVersion>;
+  swings: { t: string; kind: "H" | "L"; price: number }[] | null;
 }
 
 export interface PartGroup {
@@ -327,6 +398,8 @@ export interface PaperSettings {
   vix_max: number;
   start_date: string | null;
   strategies: string[] | null;
+  /** strategy ids listed on the Settings page when it was saved (newer ones stay on) */
+  strategies_known?: string[] | null;
   primary_strategy: string;
 }
 

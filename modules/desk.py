@@ -322,3 +322,32 @@ def fetch_book() -> dict | None:
     except Exception as e:
         print(f"[WARN] desk.fetch_book: {e}")
     return None
+
+
+def fetch_morning(today) -> dict:
+    """
+    Today's 8:45 AM plan levels from the website ({index: {"bull": {...}, "bear": {...}}}),
+    the starting plan for the live re-plan (modules/replan.py). Only sides that passed the
+    planner's R:R check. Empty if the report hasn't published yet or the site is unreachable.
+    """
+    url = (os.environ.get("WEB_INGEST_URL") or "").strip()
+    if not url:
+        return {}
+    try:
+        r = requests.get(url.replace("/api/ingest", "/api/latest"), timeout=15)
+        if r.status_code != 200:
+            return {}
+        pre = ((r.json() or {}).get("latest") or {}).get("premarket") or {}
+        if pre.get("plan_for") != today.isoformat():
+            return {}
+        out = {}
+        for key, ix in (pre.get("indices") or {}).items():
+            plan = (ix or {}).get("plan") or {}
+            sides = {s: {f: plan[s].get(f) for f in ("entry", "stop", "t1", "t2", "rr1")}
+                     for s in ("bull", "bear") if (plan.get(s) or {}).get("rr_ok") and plan[s].get("entry") is not None}
+            if sides:
+                out[key] = sides
+        return out
+    except Exception as e:
+        print(f"[WARN] desk.fetch_morning: {e}")
+        return {}

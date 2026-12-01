@@ -5,10 +5,11 @@ import { usePaperSettings, useStocks } from "@/lib/client";
 import type { Flow, Idea, Side, StockDetail, StockRadar, TrackSummary, UniverseRow } from "@/lib/stock-types";
 import { compact, dateIST, num, pct } from "@/lib/format";
 import { Sheet } from "../Sheet";
+import { PlaybookTab } from "../market/playbook";
 import { Stat } from "../desk/panels";
 import { Chip, Empty, Explain, Fresh, PageHeader, Panel, PanelHead, Segmented, Sparkline, Tag, ToneBar, clsx } from "../ui";
 
-type Tab = "month" | "week" | "news" | "all";
+type Tab = "month" | "events" | "week" | "news" | "all";
 
 const rs = (x: number | null | undefined) => (x == null ? "—" : `₹${num(x, 0)}`);
 const pc = (x: number | null | undefined, d = 1) => pct(x, d);
@@ -67,6 +68,7 @@ export function StocksView() {
               onChange={setTab}
               options={[
                 { value: "month", label: "This month" },
+                { value: "events", label: "Events ahead" },
                 { value: "week", label: "This week" },
                 { value: "news", label: "News" },
                 { value: "all", label: "Liquidity & flow" },
@@ -74,6 +76,7 @@ export function StocksView() {
             />
           </div>
           {tab === "month" ? <MonthTab r={radar} onOpen={setOpen} /> : null}
+          {tab === "events" ? <PlaybookTab r={radar} onOpen={setOpen} /> : null}
           {tab === "week" ? <WeekTab r={radar} onOpen={setOpen} /> : null}
           {tab === "news" ? <NewsTab r={radar} onOpen={setOpen} /> : null}
           {tab === "all" ? <AllTab r={radar} onOpen={setOpen} /> : null}

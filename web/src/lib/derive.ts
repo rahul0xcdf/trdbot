@@ -19,6 +19,7 @@ import type {
   Zone,
 } from "./types";
 import { INDEX_KEYS } from "./types";
+import type { Replan, ReplanVersion } from "./desk-types";
 
 export const SESSION_LABEL: Record<Session, string> = {
   premarket: "Pre-market plan",
@@ -188,6 +189,43 @@ export function planLevels(plan: Plan | null | undefined): Level[] {
     if (used.has(z.price)) continue;
     out.push({ price: z.price, role: "zone", label: z.names.slice(0, 3).join(" + "), names: z.names });
   }
+  return out.sort((a, b) => b.price - a.price);
+}
+
+/**
+ * The plan the live re-plan has in force now: its newest structure plan,
+ * unless a later step closed it (trade exited, choppy day, ran without a
+ * retest). Null before the first 15-min structure change — the scheduled
+ * report's plan is still the one in force then.
+ */
+export function replanCurrent(rp: Replan | null | undefined): ReplanVersion | null {
+  if (!rp) return null;
+  for (let i = rp.versions.length - 1; i >= 0; i--) {
+    const v = rp.versions[i];
+    if (v.status.startsWith("closed") || v.status === "chop" || v.status === "missed") return null;
+    if ((v.side === "bull" || v.side === "bear") && v.trigger != null && v.source !== "8:45 plan") return v;
+  }
+  return null;
+}
+
+/**
+ * The live re-plan's current plan as ladder levels (modules/replan.py via the
+ * desk). Prices are copied, never computed. Empty when the plan has no
+ * trigger (choppy day, nothing broken yet) — the caller falls back to the
+ * scheduled report's plan.
+ */
+export function replanLevels(plan: Partial<ReplanVersion> | null | undefined): Level[] {
+  if (!plan || plan.trigger == null || (plan.side !== "bull" && plan.side !== "bear")) return [];
+  const side = plan.side;
+  const S = side === "bull" ? "Bull" : "Bear";
+  const src = plan.source === "break" ? "structure break" : plan.source;
+  const why = [`live re-plan · ${src ?? ""}${plan.status === "no room" ? " · no trade: R:R < 1.5" : plan.status === "too late" ? " · after 2:45 PM" : plan.status === "entered" ? " · in trade" : ""}`];
+  const out: Level[] = [{ price: plan.trigger, role: "trigger", label: `${S} trigger (live)`, names: why, side }];
+  if (plan.stop != null) out.push({ price: plan.stop, role: "stop", label: `${S} stop (live)`, names: why, side });
+  if (plan.t1 != null) out.push({ price: plan.t1, role: "target", label: `${S} T1 (live)`, names: why, side });
+  if (plan.t2 != null) out.push({ price: plan.t2, role: "target", label: `${S} T2 (live)`, names: why, side });
+  if (plan.flip != null)
+    out.push({ price: plan.flip, role: "zone", label: `Plan flips ${side === "bull" ? "bearish" : "bullish"} beyond`, names: ["15-min close"] });
   return out.sort((a, b) => b.price - a.price);
 }
 

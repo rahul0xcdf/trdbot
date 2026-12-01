@@ -112,15 +112,16 @@ def assert_telegram_safe(tc, msg):
     return chunks
 
 
-def assert_short(tc, msg, max_chars=1500):
-    """The Telegram version is one phone screen: one message, phone-width tables, no capital figures."""
+def assert_short(tc, msg, max_chars=2600):
+    """The Telegram version is one summarised message: phone-width tables, no capital figures, no website."""
     tc.assertLessEqual(len(msg), max_chars, f"report is {len(msg)} chars")
     tc.assertEqual(len(telegram._chunks(msg)), 1)
     for block in re.findall(r"<pre>(.*?)</pre>", msg, re.S):
         for line in block.split("\n"):
             tc.assertLessEqual(len(line), 34, f"table line too wide for a phone: {line!r}")
     plain = re.sub(r"<[^>]+>", "", msg).lower()
-    for word in ("capital", "equity", "daily loss limit", "per-trade", "risk ≈", "% of"):
+    for word in ("capital", "equity", "daily loss limit", "per-trade", "risk ≈", "% of",
+                 "website", "web site", "http", "www.", ".app", "dashboard"):
         tc.assertNotIn(word, plain)
 
 
@@ -138,7 +139,7 @@ class ReportTests(unittest.TestCase):
         now = IST.localize(datetime(2026, 11, 25, 8, 45))
         msg, data = render(reports.build_premarket, "pre", now)
         for s in ("Pre-market", "Mood:", "GIFT Nifty", "VIX", "FII", "Prev close", "Bias", "Buy above",
-                  "Sell below", "Today", "Entry", "Stop", "Target", "Qty", "lot"):
+                  "Sell below", "Resistance", "Support", "Why", "Today", "Entry", "Stop", "Target", "Qty", "lot"):
             self.assertIn(s, msg)
         self.assertRegex(msg, r"(✅ <b>Today: BUY|⛔ <b>Today: NO TRADE)")
         self.assertTrue(reports.PLAN_PATH.exists(), "day plan saved for the midday report")
@@ -152,17 +153,18 @@ class ReportTests(unittest.TestCase):
         render(reports.build_premarket, "pre", pre)
         now = IST.localize(datetime(2026, 11, 25, 11, 45))
         msg, _ = render(reports.build_midday, "live", now)
-        for s in ("Midday", "Now", "Day", "VWAP", "Trend", "Morning plan", "👉"):
+        for s in ("Midday", "Now", "Day", "VWAP", "Trend", "High", "Low", "Morning plan",
+                  "Structure since the open", "👉"):
             self.assertIn(s, msg)
-        self.assertRegex(msg, r"(HOLD|BOOK PROFIT|TRAIL|EXIT|WAIT|BUY (CE|PE)|NO TRADE)")
+        self.assertRegex(msg, r"(HOLD|BOOK PROFIT|TRAIL|EXIT|WAIT|BUY (CE|PE)|NO TRADE|(LONG|SHORT) SINCE)")
         assert_telegram_safe(self, msg)
         assert_short(self, msg)
 
     def test_evening(self):
         now = IST.localize(datetime(2026, 11, 25, 18, 0))
         msg, _ = render(reports.build_evening, "eod", now)
-        for s in ("Day wrap", "Close", "Change", "FII", "What happened", "Tomorrow", "Buy above", "Sell below",
-                  "Expiry"):
+        for s in ("Day wrap", "Close", "Change", "High", "Low", "FII", "What happened", "Structure today",
+                  "Tomorrow", "Buy above", "Sell below", "Resistance", "Support", "Expiry"):
             self.assertIn(s, msg)
         self.assertRegex(msg, r"(Plan: BUY (NIFTY|BANKNIFTY) (CE|PE)|No trade planned)")
         assert_telegram_safe(self, msg)
@@ -184,7 +186,7 @@ class ReportTests(unittest.TestCase):
     def test_money_reasons_never_show_capital(self):
         r = reports._no_capital("the trend-side setup is valid, but one BANK NIFTY lot costs ₹37,371 — more than "
                                 "80% of your capital (₹16,000)")
-        self.assertEqual(r, "the trend-side setup is valid, but 1 lot doesn't fit your money settings (details on the website)")
+        self.assertEqual(r, "the trend-side setup is valid, but 1 lot doesn't fit your money settings")
         self.assertEqual(reports._no_capital("price is stretched from VWAP"), "price is stretched from VWAP")
 
 

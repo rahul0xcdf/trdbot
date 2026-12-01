@@ -21,6 +21,8 @@ about the signals, not the sizing.
   pdhl             buy    15-min close beyond the previous day's high / low → SL breakout-candle extreme, 2R
   bb_squeeze       buy    Bollinger(20,2) squeeze then a close outside the band → trail SL on the middle band
   straddle920      sell   sell ATM CE + PE at 9:20, 25% SL per leg, exit 15:15 (needs ~₹1.5–2 lakh margin)
+  replan           buy    live re-plan on 15-min structure (BOS / CHoCH) → buy the retest of the broken level,
+                          exit when the structure turns (modules/replan.py — the plan the website chart draws)
 """
 
 from __future__ import annotations
@@ -451,6 +453,59 @@ class Straddle920(Strategy):
     SL_PCT = 0.25
 
 
+# ── 10. Live re-plan on 15-min market structure ──────────────────────────────
+
+class StructureReplan(Strategy):
+    id = "replan"
+    name = "Live re-plan (15-min structure)"
+    summary = ("The plan follows the day's 15-min market structure instead of the 8:45 levels: after a break of "
+               "structure (BOS) or change of character (CHoCH), buy the retest of the broken level; get out when the "
+               "structure turns. The same plan the website chart draws.")
+    rules = ["Swings on 15-min candles (±1 candle); a 15-min CLOSE beyond the last swing = BOS (with the trend) "
+             "or CHoCH (against it)",
+             "Entry: the first 5-min candle that retests the broken level and closes back beyond it, on the VWAP side",
+             "Stop: the planner's buffer beyond the level · T1 = next level ≥ 1.5R (else no trade) → stop to cost · "
+             "exit at T2",
+             "Exit on a CHoCH against the trade; a BOS with it trails the stop · stand aside after 2 CHoCHs · by 15:15"]
+    best_in = "days that trend after the open, or turn once and trend the other way"
+
+    def _engine(self, key, ctx):
+        from modules import replan
+        return replan.for_ctx(key, ctx)
+
+    def signals(self, key, ctx, m, now, mem):
+        r = self._engine(key, ctx)
+        if not r:
+            return []
+        te = ctx["last_t"] + pd.Timedelta(minutes=5)
+        trades = r["trades"] + ([r["open_trade"]] if r.get("open_trade") else [])
+        t = next((x for x in trades if x["fill_t"] == te), None)
+        if not t:
+            return []
+        up = t["side"] == "bull"
+        return [self.sig(t["side"], f"{t['source']} retest", ctx, t["stop"],
+                         [f"{t['source']} {'up' if up else 'down'}: 15-min close {'above' if up else 'below'} "
+                          f"{t['trigger']:,.0f}",
+                          f"retest of {t['trigger']:,.0f} held — 5-min close back {'above' if up else 'below'} it, "
+                          f"{'above' if up else 'below'} VWAP",
+                          f"T1 {t['t1']:,.0f} (stop to cost there), T2 {(t['t2'] or t['t1']):,.0f}"],
+                         target=t["t2"] or t["t1"])]
+
+    def manage(self, tr, ctx, now):
+        r = self._engine(tr["key"], ctx)
+        if not r:
+            return None
+        sig_t = pd.Timestamp(tr["entry"]["signal_t"])
+        te = ctx["last_t"] + pd.Timedelta(minutes=5)
+        t = next((x for x in r["trades"] if x["fill_t"] == sig_t), None)
+        if t and t.get("exit_t") == te and str(t.get("why", "")).startswith(("CHoCH", "BOS", "break")):
+            return {"exit": f"15-min structure turned against the trade ({t['why']}) — the reason for the trade is gone"}
+        live = r.get("open_trade") if (r.get("open_trade") or {}).get("fill_t") == sig_t else None
+        if live and live["stop"] is not None:
+            return {"stop": live["stop"]}   # cost after T1, or trailed behind a new swing on a BOS
+        return None
+
+
 REGISTRY: dict[str, Strategy] = {s.id: s for s in (TrendPullback(), ORB15(), VwapSupertrend(), EmaCross(), CprBreakout(),
-                                                     Rsi6040(), PdhPdl(), BbSqueeze(), Straddle920())}
+                                                     Rsi6040(), PdhPdl(), BbSqueeze(), Straddle920(), StructureReplan())}
 ALL = list(REGISTRY)

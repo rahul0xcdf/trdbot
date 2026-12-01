@@ -14,10 +14,12 @@ Scheduled Telegram reports (Mon–Fri, IST) for NIFTY 50 and BANK NIFTY:
   monthly    first trading day of the month (sent with the pre-market
                        report) — volatility event calendar
 
-Telegram gets a SHORT version of each report — one phone screen: the mood,
-a small NIFTY / BANK NIFTY table, the one trade (or why there is none) and
-one line of context. No capital / equity figures. The full analysis (all
-scenarios, levels, option comparison) goes to the website via `data["web"]`.
+Telegram gets a summarised version of each report — one message, phone-width
+tables: the mood and why, support / resistance, the one trade (or why there
+is none) with its Plan B, the day's 15-min structure changes (the live
+re-plan, modules/replan.py) and what is coming up. No capital / equity
+figures and no links or mentions of the website. The full analysis goes to
+the website via `data["web"]`.
 All levels, triggers, stops, targets, strikes and sizes come from
 modules/planner.py (fixed rules); Gemini only explains them in plain words
 and is optional. Numbers are never made up.
@@ -30,7 +32,7 @@ import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from modules import ai_engine, calendar_events, levels as lv, market_data, news, nse_data, planner
+from modules import ai_engine, calendar_events, levels as lv, market_data, news, nse_data, planner, replan
 from modules import options as opt
 from modules.telegram import IST
 
@@ -117,7 +119,7 @@ def _no_capital(text: str | None) -> str:
     if not _MONEY.search(t):
         return t
     head = re.split(r",? but ", t, maxsplit=1)[0] if " but " in t else ""
-    tail = "1 lot doesn't fit your money settings (details on the website)"
+    tail = "1 lot doesn't fit your money settings"
     return f"{head}, but {tail}" if head and not _MONEY.search(head) else tail[0].upper() + tail[1:]
 
 
@@ -166,7 +168,127 @@ def _short_name(k: str) -> str:
     return "NIFTY" if k == "NIFTY" else "BANKNIFTY"
 
 
-def _trade_block(dec: dict, title: str, plans: dict | None = None) -> list[str]:
+def _sr(sc: dict | None) -> tuple[float | None, float | None]:
+    """Nearest support / resistance zone around the plan's reference price (the planner's own zones)."""
+    if not sc or not sc.get("zones") or sc.get("ref") is None:
+        return None, None
+    ref = sc["ref"]
+    gap = ref * 0.0008
+    below = [z["price"] for z in sc["zones"] if z["price"] < ref - gap]
+    above = [z["price"] for z in sc["zones"] if z["price"] > ref + gap]
+    return (max(below) if below else None), (min(above) if above else None)
+
+
+def _sr_rows(scs: dict) -> list[tuple]:
+    """Resistance / Support rows for the NIFTY | BANKNIFTY table."""
+    vals = {k: _sr(scs.get(k)) for k in KEYS}
+    return [("Resistance", *[_f(vals[k][1]) if vals[k][1] else "—" for k in KEYS]),
+            ("Support", *[_f(vals[k][0]) if vals[k][0] else "—" for k in KEYS])]
+
+
+_WHY_SHORT = (("higher highs / higher lows", "uptrend"), ("lower highs / lower lows", "downtrend"),
+              ("mixed (range)", "range"), ("daily structure ", "daily "), ("last session closed ", "closed "))
+
+
+def _why_line(k: str, bias: dict | None) -> str | None:
+    """'NIFTY: for — daily uptrend, PCR 1.3 · against — GIFT Nifty -0.30%' from the bias score's own reasons."""
+    pro, con = [], []
+    for w in (bias or {}).get("why") or []:
+        sign, _, text = w.partition(" ")
+        text = re.sub(r"\s*\(.*?\)", "", text).strip()
+        for a, b in _WHY_SHORT:
+            text = text.replace(a, b)
+        (pro if sign.startswith("+") else con).append(text)
+    if not pro and not con:
+        return None
+    parts = ([f"for — {', '.join(pro[:3])}"] if pro else []) + ([f"against — {', '.join(con[:2])}"] if con else [])
+    return f"{_short_name(k)}: " + " · ".join(parts)
+
+
+def _plan_b(dec: dict, plans: dict) -> str | None:
+    """What to do if the market goes the other way first (the other side's trigger, or the stop)."""
+    best = dec.get("best")
+    if not best or dec.get("action", "").startswith("WAIT FOR BREAKOUT"):
+        return None
+    _, k, side, sc = best
+    up = side == "bull"
+    other = (plans.get(k) or {}).get("bear" if up else "bull")
+    if planner._usable(other):
+        return (f"🔁 <b>Plan B:</b> if {_short_name(k)} makes a 15-min close {'below' if up else 'above'} "
+                f"{_f(other['entry'])} first, skip the {'CE' if up else 'PE'} — the picture has flipped; "
+                f"{'PE' if up else 'CE'} only on its retest (stop {_f(other['stop'])}, target {_f(other['t1'])}).")
+    lvl = (other or {}).get("entry") or sc.get("stop")
+    return (f"🔁 <b>Plan B:</b> a 15-min close {'below' if up else 'above'} {_f(lvl)} cancels the "
+            f"{'bullish' if up else 'bearish'} idea — no trade on the other side (its target is too close), so stand aside.")
+
+
+def _morning_sides(m: dict | None) -> dict | None:
+    """The 8:45 plan's sides that passed R:R, in replan.run()'s format."""
+    sc = (m or {}).get("scenarios") or {}
+    out = {s: {f: sc[s].get(f) for f in ("entry", "stop", "t1", "t2", "rr1")}
+           for s in ("bull", "bear") if (sc.get(s) or {}).get("rr_ok") and sc[s].get("entry") is not None}
+    return out or None
+
+
+def _live_replan(snap: dict, morning: dict | None = None) -> dict | None:
+    """The live re-plan over today's candles so far — the same engine and inputs as the live desk."""
+    day = snap.get("today_bars")
+    if day is None or len(day) < 3:
+        return None
+    day = day[day.index < day.index[0].normalize() + timedelta(hours=15, minutes=15)]
+    try:
+        price = float(day["Open"].iloc[0])
+        return replan.run(day, sl_buf=replan.sl_buffer((snap.get("tech") or {}).get("atr"), price),
+                          levels=replan.ref_levels(snap.get("prev")), morning=_morning_sides(morning), now=snap["now"])
+    except Exception as e:
+        print(f"[WARN] live re-plan: {e}")
+        return None
+
+
+_EV_WORD = {"break": "broke", "CHoCH": "turned", "BOS": "pushed on"}
+
+
+def _structure_line(k: str, r: dict | None, max_events: int = 3) -> str | None:
+    """'NIFTY: broke down 10:30 (25,934) → turned up 12:15 (25,925). Now: …' — the day's 15-min structure."""
+    if not r:
+        return None
+    evs = r.get("events") or []
+    if not evs:
+        return f"{_short_name(k)}: no 15-min structure break yet — the morning plan still stands."
+    steps = [f"{_EV_WORD.get(e['kind'], e['kind'])} {e['dir']} {e['t']:%H:%M} ({_f(e['level'])})" for e in evs[-max_events:]]
+    head = ("… " if len(evs) > max_events else "") + " → ".join(steps)
+    st = r.get("state")
+    cur = None
+    for v in reversed(r.get("versions") or []):
+        if v["status"].startswith("closed") or v["status"] in ("chop", "missed"):
+            break
+        if v.get("side") in ("bull", "bear") and v.get("trigger") is not None and v["source"] != "8:45 plan":
+            cur = v
+            break
+    if st == "chop":
+        now = f"choppy ({r.get('flips')} turns) — stand aside" + (
+            f" between {_f(r['range']['low'])}–{_f(r['range']['high'])}" if r.get("range") else "")
+    elif st == "in trade" and r.get("open_trade"):
+        t = r["open_trade"]
+        now = (f"plan is in a {'long' if t['side'] == 'bull' else 'short'} from {_f(t['entry'])} "
+               f"(stop {_f(t['stop'])}, T1 {_f(t['t1'])})")
+    elif cur and cur["status"] == "no room":
+        now = f"{'bullish' if cur['side'] == 'bull' else 'bearish'}, but no trade — next level too close"
+    elif cur and st == "waiting":
+        up = cur["side"] == "bull"
+        now = (f"BUY {'CE' if up else 'PE'} only on a retest of {_f(cur['trigger'])} that holds "
+               f"(stop {_f(cur['stop'])}, T1 {_f(cur['t1'])})")
+    elif st == "done":
+        now = "no new entries after 2:45 PM"
+    else:
+        now = "waiting for the next clean break"
+    tr = r.get("trades") or []
+    pts = ", ".join("{:+,.0f} pts".format(t["pts"]) for t in tr)
+    done = f" Re-plan trades: {pts}." if tr else ""
+    return f"{_short_name(k)}: {head}. Now: {now}.{done}"
+
+
+def _trade_block(dec: dict, title: str, plans: dict | None = None, note: str | None = None) -> list[str]:
     """The one trade: option, qty, entry / stop / target (premium + index level), when to enter.
     `plans` = {index: {"bull": sc, "bear": sc}} — used to name the other side when there is no bias."""
     best = dec.get("best")
@@ -185,10 +307,14 @@ def _trade_block(dec: dict, title: str, plans: dict | None = None) -> list[str]:
             ("Qty", f"{sz['lots']} lot", f"{sz['lots'] * o['lot']} qty")]
     if sc.get("how") == "pullback":
         when = f"Enter on a pullback to VWAP near {_f(sc['entry'])} that holds."
+    elif sc.get("how") == "retest":
+        when = (f"The 15-min structure already broke {'up' if up else 'down'} — enter only on a retest of "
+                f"{_f(sc['entry'])} that holds (a 5-min candle closes back {'above' if up else 'below'} it, "
+                f"{'above' if up else 'below'} VWAP). Don't chase.")
     else:
         when = (f"Enter only after a 15-min close {'above' if up else 'below'} {_f(sc['entry'])}, "
                 "then a retest that holds.")
-    out = [f"✅ <b>{title}: BUY {_esc(o['name'])}</b> <i>({dec['confidence'].lower()} confidence)</i>",
+    out = [f"✅ <b>{title}: BUY {_esc(o['name'])}</b> <i>({_esc(note) if note else dec['confidence'].lower() + ' confidence'})</i>",
            _table(rows, head=("", "Option", _short_name(k))), when]
     if dec.get("action", "").startswith("WAIT FOR BREAKOUT"):
         other = ((plans or {}).get(k) or {}).get("bear" if up else "bull")
@@ -407,12 +533,23 @@ def build_premarket() -> tuple[str, dict]:
     ml = _market_line(g["vix_row"], fii)
     if ml:
         lines.append(ml)
+    scs = {k: plans[k].get("scenarios") or {} for k in KEYS}
     rows = [("Prev close", *[_f((g["snaps"][k]["prev"] or {}).get("close")) for k in KEYS])]
-    rows += _level_rows({k: plans[k].get("scenarios") or {} for k in KEYS}, biases)
-    lines += ["", _table(rows), ""] + _trade_block(dec, "Today", {k: plans[k].get("scenarios") or {} for k in KEYS})
-    ctx = _first(ai.get("global_read")) or (headlines[0]["title"] if headlines else "")
+    rows += _level_rows(scs, biases)
+    rows += _sr_rows(scs)
+    lines += ["", _table(rows)]
+    why = [w for k in KEYS if (w := _why_line(k, biases.get(k)))]
+    if why:
+        lines += ["🧭 <b>Why</b>"] + [_esc(_brief(w, 150)) for w in why]
+    lines += [""] + _trade_block(dec, "Today", scs)
+    pb = _plan_b(dec, scs)
+    if pb:
+        lines.append(pb)
+    lines.append("<i>The plan is re-drawn on every 15-min break of structure — if the market turns, the 11:45 "
+                 "report says what changed.</i>")
+    ctx = _first(ai.get("global_read"), 2) or (headlines[0]["title"] if headlines else "")
     if ctx:
-        lines += ["", f"📰 {_esc(_brief(ctx, 170))}"]
+        lines += ["", f"📰 {_esc(_brief(ctx, 260))}"]
     for e in cal_today:
         if e["impact"] == "HIGH":
             lines.append(f"⚠️ {_esc(e['event'])}{' at ' + e['time'].replace(' IST', '') if e.get('time') else ''} "
@@ -505,29 +642,55 @@ def build_midday() -> tuple[str, dict]:
             ("VWAP", *[col(k, lambda s: "above" if s["intraday"]["above_vwap"] else "below") for k in KEYS]),
             ("Trend", *[col(k, lambda s: _trend_word(s["intraday"])) for k in KEYS])]
     lines = [f"🕚 <b>Midday · {now:%I:%M %p}</b>".replace("· 0", "· "), "", _table(rows)]
+    hi_lo = [("High", *[col(k, lambda s: _f(s["intraday"]["high"])) for k in KEYS]),
+             ("Low", *[col(k, lambda s: _f(s["intraday"]["low"])) for k in KEYS])]
+    lines[-1] = _table(rows + hi_lo)
     ml = _morning_lines(mids, g["snaps"])
     if ml:
         lines += ["", "<b>Morning plan</b>"] + [_esc(x) for x in ml]
+    rps = {k: _live_replan(g["snaps"][k], mids[k].get("morning")) for k in KEYS if k in mids}
+    sl = [x for k in KEYS if (x := _structure_line(k, rps.get(k)))]
+    if sl:
+        lines += ["", "📐 <b>Structure since the open (15-min)</b>"] + [_esc(_brief(x, 260)) for x in sl]
+    # The live re-plan decides once the 15-min structure has broken; the planner's midday read before that.
+    ra = {k: _replan_action(k, rps.get(k), g["snaps"][k], now, acct) for k in KEYS if k in mids}
     best = dec.get("best")
-    enter = bool(best) and str(dec["action"]).startswith("ENTER")
+    enter = bool(best) and str(dec["action"]).startswith("ENTER") and not ra.get(best[1])
+    rp_trades = [(k, x[2]) for k, x in ra.items() if x and x[2] and x[2].get("option")]
+    rp_trades.sort(key=lambda kv: -(kv[1].get("rr1") or 0))
     lines.append("")
     for k in KEYS:
-        if k not in mids or (enter and best[1] == k):
+        if k not in mids:
+            continue
+        if ra.get(k):
+            act, why, _ = ra[k]
+            if rp_trades and rp_trades[0][0] == k:
+                continue  # its trade block follows
+            lines.append(f"👉 <b>{_short_name(k)}: {_esc(act)}</b>: {_esc(_brief(_no_capital(why), 260))}")
+            continue
+        if enter and best[1] == k:
             continue
         lines.append(f"👉 <b>{_short_name(k)}: {_esc(_action_words(actions[k]))}</b>: "
                      f"{_esc(_brief(_no_capital(mids[k]['action_why']), 110))}")
-    if enter:
+    if rp_trades:
+        k, sc = rp_trades[0]
+        lines += _trade_block({"best": (0, k, sc["side"], sc), "confidence": "", "action": "ENTER"}, "New trade",
+                              note="live re-plan · 15-min structure")
+    elif enter:
         lines += _trade_block(dec, "New trade", plans)
-    ctx = _first(ai.get("what_is_happening"))
+    ctx = _first(ai.get("what_is_happening"), 2)
     if ctx:
-        lines += ["", f"🧭 {_esc(_brief(ctx, 170))}"]
+        lines += ["", f"🧭 {_esc(_brief(ctx, 260))}"]
+    after = _first(ai.get("after_12"))
+    if after:
+        lines.append(f"⏭ {_esc(_brief(after, 200))}")
     holding = any((st or {}).get("status") in ("open", "T1 hit")
                   for mp in mids.values() for st in (mp.get("status") or {}).values())
-    if holding or enter:
+    if holding or enter or rp_trades or any(x and "SINCE" in x[0] for x in ra.values()):
         lines.append(f"<i>Keep the stop, never widen it. Square off by {planner.SQUARE_OFF_BY}.</i>")
     return "\n".join(lines), {"decision": dec,
                               "web": {"g": g, "mids": mids, "biases": biases, "decision": dec, "ai": ai,
-                                      "acct": acct}}
+                                      "acct": acct, "replan": {k: replan.public(r) for k, r in rps.items()}}}
 
 
 # ── 6:00 PM — Daily wrap ──────────────────────────────────────────────────────
@@ -552,6 +715,76 @@ def _coming_up(events: dict, nifty_exp: list[str], holidays: list[dict], today: 
     if soon:
         parts.append("Holiday " + ", ".join(_day(h["date"], "%a %d %b") for h in soon))
     return "📅 " + " · ".join(parts) if parts else None
+
+
+def _replan_action(k: str, r: dict | None, snap: dict, now: datetime, acct: dict) -> tuple[str, str, dict | None] | None:
+    """
+    The 11:45 action for one index from the live re-plan, once its 15-min
+    structure has broken (None before that — the planner's midday read
+    stands). Returns (action, why, scenario-with-option or None).
+    """
+    if not r or not r.get("events"):
+        return None
+    st = r.get("state")
+    if st == "in trade" and r.get("open_trade"):
+        t = r["open_trade"]
+        up = t["side"] == "bull"
+        stop = f"stop at cost {_f(t['stop'])} (T1 done)" if t.get("t1_hit") else f"stop {_f(t['stop'])}, T1 {_f(t['t1'])}"
+        return (f"{'LONG' if up else 'SHORT'} SINCE {t['fill_t']:%H:%M}",
+                f"the re-plan bought {'CE' if up else 'PE'} at {_f(t['entry'])} on the retest of {_f(t['trigger'])} "
+                f"({t.get('pts_now', 0):+,.0f} pts now). In it: {stop}; exit on a 15-min close back through the "
+                "structure. Not in it: don't chase — wait for the next retest", None)
+    if st == "chop":
+        return ("WAIT", f"the 15-min structure turned {r.get('flips')} times — choppy, stand aside", None)
+    if st == "done":
+        return ("NO TRADE", "too late in the day or today's re-plan trades are done", None)
+    cur = None
+    for v in reversed(r.get("versions") or []):
+        if v["status"].startswith("closed") or v["status"] in ("chop", "missed"):
+            break
+        if v.get("side") in ("bull", "bear") and v.get("trigger") is not None and v["source"] != "8:45 plan":
+            cur = v
+            break
+    if not cur:
+        return ("WAIT", "waiting for the next clean 15-min break of structure", None)
+    up = cur["side"] == "bull"
+    if cur["status"] == "no room":
+        return ("WAIT", f"structure is {'bullish' if up else 'bearish'}, but "
+                        + (cur.get("note") or "the next level is too close").replace("no trade — ", ""), None)
+    sc = {"side": cur["side"], "how": "retest", "entry": cur["trigger"], "stop": cur["stop"], "t1": cur["t1"],
+          "t2": cur.get("t2") or cur["t1"], "rr1": cur.get("rr1"), "rr_ok": True, "valid": True}
+    planner.attach_option(sc, snap, now, acct)
+    kind = "CE" if up else "PE"
+    if sc.get("option") and not sc.get("sizing_ok"):
+        return ("NO TRADE", f"the {'bullish' if up else 'bearish'} retest setup is valid, but "
+                            f"{sc.get('size_reason') or '1 lot does not fit your money settings'}", None)
+    return (f"BUY {kind} ON RETEST", f"15-min structure {_EV_WORD.get(cur['source'], 'broke')} "
+                                     f"{'up' if up else 'down'} — buy only the retest of {_f(cur['trigger'])}", sc)
+
+
+def _macro_ahead(today: date, holidays, days: int = 7) -> str | None:
+    """'⚠️ Next 7 days: RBI policy Fri 04 Dec 10 AM · FOMC Thu 10 Dec' — HIGH-impact macro dates (curated calendar)."""
+    try:
+        evs = []
+        for y, m in sorted({(today.year, today.month), ((today + timedelta(days=days)).year, (today + timedelta(days=days)).month)}):
+            evs += calendar_events.month_calendar(y, m, sorted(holidays or []))
+    except Exception as e:
+        print(f"[WARN] macro ahead: {e}")
+        return None
+    hi = [e for e in evs if e["impact"] == "HIGH" and today < e["date"] <= today + timedelta(days=days)
+          and not e["type"].startswith(("expiry", "results"))]
+    if not hi:
+        return None
+    seen, parts = set(), []
+    for e in sorted(hi, key=lambda e: e["date"]):
+        name = re.sub(r"\s*\(.*?\)", "", e["event"]).strip()
+        if name in seen:
+            continue
+        seen.add(name)
+        t = (e.get("time") or "").replace(" IST", "")
+        t = re.sub(r"\s*\(.*?\)", "", t)
+        parts.append(f"{name} {e['date']:%a %d %b}" + (f" {t}" if t and len(t) <= 9 else "") + (" (est.)" if e["est"] else ""))
+    return "⚠️ Next 7 days: " + " · ".join(parts[:4])
 
 
 def build_evening(days_ahead: int = 7) -> tuple[str, dict]:
@@ -602,16 +835,25 @@ def build_evening(days_ahead: int = 7) -> tuple[str, dict]:
         return fmt(t.get(key)) if t else "n/a"
     rows = [("Close", *[tcol(k, "close", _f) for k in KEYS]),
             ("Change", *[tcol(k, "change_pct", _pct) for k in KEYS]),
+            ("High", *[tcol(k, "high", _f) for k in KEYS]),
+            ("Low", *[tcol(k, "low", _f) for k in KEYS]),
             ("Day", *[_trend_word(g["snaps"][k]["intraday"]) if g["snaps"][k].get("intraday") else "n/a" for k in KEYS])]
     lines = [f"🌙 <b>Day wrap · {now:%a %d %b}</b>", "", _table(rows)]
     for x in (_market_line(g["vix_row"], g["fii"], vix=False), _sector_line(g["sectors"])):
         if x:
             lines.append(x)
-    story = _first(ai.get("nifty_story"), 2) or " ".join(s for k in KEYS if (s := _story(g["snaps"][k])))
+    story = _first(ai.get("nifty_story"), 3) or " ".join(s for k in KEYS if (s := _story(g["snaps"][k])))
     if story:
-        lines += ["", "<b>What happened</b>", _esc(_brief(story, 260))]
+        lines += ["", "<b>What happened</b>", _esc(_brief(story, 360))]
+    rps = {k: _live_replan(g["snaps"][k], load_day_plan(g["snaps"][k]["now"].date()).get(k)) for k in KEYS if k in eods}
+    sl = [x for k in KEYS if (x := _structure_line(k, rps.get(k), max_events=4))]
+    if sl:
+        lines += ["", "📐 <b>Structure today (15-min)</b>"] + [_esc(_brief(x.replace("Now: no new entries after 2:45 PM. ", "")
+                                                                         .replace(" Now: no new entries after 2:45 PM.", ""), 280))
+                                                               for x in sl]
     if plans:
-        lines += ["", "<b>Tomorrow</b>", _table(_level_rows(plans, biases))]
+        scs = {k: (eods[k].get("tomorrow") or {}) for k in KEYS if k in eods}
+        lines += ["", "<b>Tomorrow</b>", _table(_level_rows(plans, biases) + _sr_rows(scs))]
         best = dec.get("best")
         if best:
             _, k, side, sc = best
@@ -622,13 +864,23 @@ def build_evening(days_ahead: int = 7) -> tuple[str, dict]:
         else:
             lines.append("⛔ <b>No trade planned</b>" + (f" — {_esc(_brief(_first(_no_capital(dec['reason'])), 150))}"
                                                         if dec.get("reason") else ""))
+        tm = _first(ai.get("tomorrow"))
+        if tm:
+            lines.append(f"<i>{_esc(_brief(tm, 220))}</i>")
+    les = (eods.get("NIFTY") or {}).get("lesson")
+    if les:
+        lines += ["", f"📘 <b>{_esc(les['title'])}</b> — {_esc(_brief(_first(ai.get('lesson') or les['text']), 200))}"]
     up = _coming_up(events, nifty_exp, holidays, now.date())
     if up:
         lines += ["", _esc(up)]
+    macro = _macro_ahead(now.date(), g["holidays"])
+    if macro:
+        lines.append(_esc(macro))
 
     nifty_chain = (g["snaps"]["NIFTY"]["chain"] or {}).get("summary")
     return "\n".join(lines), {"nifty_chain": nifty_chain, "vix": g["vix_row"], "fii_dii": g["fii"],
                               "web": {"g": g, "eods": eods, "biases": biases, "decision": dec, "ai": ai,
+                                      "replan": {k: replan.public(r) for k, r in rps.items()},
                                       "acct": acct, "cues": cues, "headlines": headlines,
                                       "movers": {"NIFTY": movers, "BANKNIFTY": bank_movers},
                                       "sector_momentum": dict(zip(("building", "fading"),

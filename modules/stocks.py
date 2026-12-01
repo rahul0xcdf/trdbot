@@ -829,6 +829,13 @@ def build(now: datetime, session: str = "manual", use_ai: bool = True, news_fetc
         if lab and lab != "unknown":
             builds[lab] = builds.get(lab, 0) + 1
     upcoming = sorted(({"symbol": s, **e} for s, e in events.items() if s in rows), key=lambda e: e["date"])[:40]
+    try:
+        from modules import event_playbook
+        hol = [d for h in nse_data.get_trading_holidays() if (d := nse_data._parse_date(h["date"]))]
+        playbook = event_playbook.build(now, rows, events, use_ai=use_ai, holidays=hol)
+    except Exception as e:
+        print(f"[WARN] event playbook skipped: {e}")
+        playbook = None
     out = {
         "kind": "stocks", "schema": 1, "ok": True, "generated_at": now, "session": session,
         "as_of": {"prices": nifty.index[-1].date().isoformat() if nifty is not None else None,
@@ -842,7 +849,7 @@ def build(now: datetime, session: str = "manual", use_ai: bool = True, news_fetc
                    "sectors": sorted(({"sector": k, "rs_1w": v, "n": len(by_sec[k])} for k, v in sec_rs.items()),
                                      key=lambda x: -(x["rs_1w"] or 0)),
                    "theme": (ai.get("theme") or "").strip() or None},
-        "lists": lists, "stocks": detail, "universe": universe, "events": upcoming,
+        "lists": lists, "stocks": detail, "universe": universe, "events": upcoming, "playbook": playbook,
         "banned": sorted(banned), "rollover": rollover, "track": load_track(),
         "ai_model": ai.get("model") if ai else None, "news_checked": len(cands),
         "model": {"month": MONTH_MODEL, "liquidity_cr": {"A": LIQ_A, "B": LIQ_B}},
@@ -906,9 +913,11 @@ def telegram_summary(p: dict, n: int = 5) -> str:
         return "<pre>" + _esc("\n".join(lines)) + "</pre>"
 
     when = p["generated_at"].strftime("%a %d %b") if hasattr(p["generated_at"], "strftime") else str(p["generated_at"])[:10]
-    out = [f"📈 <b>F&amp;O stocks · {when}</b>", "",
-           "🟢 <b>Likely to beat the market this month</b>", table(L["month"]["up"]),
-           "🔴 <b>Likely to lag this month</b>", table(L["month"]["down"])]
+    out = [f"📈 <b>F&amp;O stocks · {when}</b>"]
+    if (p.get("market") or {}).get("theme"):
+        out.append(f"<i>{_esc(p['market']['theme'][:220])}</i>")
+    out += ["", "🟢 <b>Likely to beat the market this month</b>", table(L["month"]["up"]),
+            "🔴 <b>Likely to lag this month</b>", table(L["month"]["down"])]
     wk = [f"{s} {st[s]['tech']['ret_1w']:+.1f}%" for s in L["week"]["up"][:3] if s in st]
     if wk:
         out.append("🔥 Up most this week: " + _esc(", ".join(wk)))
@@ -923,8 +932,18 @@ def telegram_summary(p: dict, n: int = 5) -> str:
             news.append(f"{arrow} {s}" + (f" — {what}" if what else ""))
     if news:
         out += ["📰 <b>News movers</b>"] + [_esc(x) for x in news]
+    try:
+        from modules import event_playbook
+        gen = p["generated_at"]
+        ev = event_playbook.telegram_lines(p.get("playbook"), today=gen.date() if hasattr(gen, "date") else None)
+    except Exception as e:
+        print(f"[WARN] playbook lines: {e}")
+        ev = []
+    if ev:
+        out += [""] + ev
     track = ((p.get("track") or {}).get("month_model") or {})
     edge = (f"past year: top beat bottom by {track['spread_avg']:+.1f}%/month, {track['spread_pos_pct']}% of months"
             if track.get("spread_avg") is not None else "a tilt, not a trade signal")
-    out.append(f"<i>Month list = {edge}. Liquid options only. Full list, lot costs &amp; liquidity on the website.</i>")
+    out.append(f"<i>Month list = {edge}. Liquid options only. Event moves are the usual direction, not a "
+               "forecast — trade the chart after the news.</i>")
     return "\n".join(out)

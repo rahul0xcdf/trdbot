@@ -454,6 +454,52 @@ Return ONLY a JSON object:
         return None
 
 
+EVENT_RULES = """You are a senior Indian markets strategist briefing an F&O options trader.
+You get upcoming dated events (each with its possible outcomes) and the last few days of
+Indian business headlines.
+Hard rules:
+- Use ONLY the headlines given. Never invent forecasts, polls, numbers or dates.
+- "expect": one plain sentence on what the market / economists expect for that event, quoting
+  only what the headlines say (e.g. "Most economists in a poll expect a hold"). If no headline
+  speaks to it, write "" (empty).
+- "odds": for each outcome name exactly as given, one of "likely", "possible", "unlikely" —
+  only when the headlines support it; otherwise leave that outcome out.
+- "stories": up to 3 DEVELOPING news topics from the headlines (policy, tariffs, sector
+  rules, commodity moves...) that could move specific F&O stocks if something is announced.
+  Each: topic (max 8 words), when (a date or "" — only if a headline gives it), focus (one
+  sentence: what to watch), cases (1–2): name ("if X happens"), summary (max 25 words),
+  likely ("likely"/"possible"/"unlikely"/""), up / down: symbols ONLY from liquid_fo_stocks.
+- Simple words, no hype, no certainty, no emojis."""
+
+
+def event_playbook(facts: dict) -> dict | None:
+    """
+    Gemini's read of what the market expects for each upcoming event, and developing news
+    stories. Returns {"events": {id: {expect, odds: {outcome: likely|possible|unlikely}}},
+    "stories": [...], "model": str} or None.
+    """
+    ids = [e["id"] for e in facts.get("events") or []]
+    prompt = f"""{EVENT_RULES}
+
+## Facts (JSON)
+{json.dumps(facts, default=str)}
+
+Return ONLY a JSON object:
+{{
+  "events": {{"<id>": {{"expect": "...", "odds": {{"<outcome name>": "likely|possible|unlikely"}}}}, ...for ids: {", ".join(ids)}}},
+  "stories": [{{"topic": "...", "when": "", "focus": "...", "cases": [{{"name": "...", "summary": "...", "likely": "", "up": ["SYM"], "down": ["SYM"]}}]}}]
+}}"""
+    try:
+        out = _call_gemini(prompt, max_tokens=6144)
+        ev = {k: v for k, v in (out.get("events") or {}).items() if k in ids and isinstance(v, dict)}
+        st = [x for x in (out.get("stories") or []) if isinstance(x, dict)]
+        print(f"[OK] event_playbook: {len(ev)}/{len(ids)} events read, {len(st)} stories")
+        return {"events": ev, "stories": st, "model": GEMINI_MODEL}
+    except Exception as e:
+        print(f"[WARN] event_playbook: AI skipped ({e})")
+        return None
+
+
 def narrate(kind: str, facts: dict, fields: dict[str, str]) -> dict | None:
     """
     Ask Gemini to explain already-computed report facts in plain language.

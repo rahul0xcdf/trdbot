@@ -118,13 +118,16 @@ def run(days: int = 40, keys=("NIFTY", "BANKNIFTY"), settings: dict | None = Non
     t0 = datetime.now()
     for d in sessions:
         cut = pd.Timestamp(datetime(d.year, d.month, d.day, 9, 0)).tz_localize("Asia/Kolkata")
-        st, bars, ivs = {}, {}, {}
+        st, bars, ivs, atrs, prevs = {}, {}, {}, {}, {}
         for key, x in data.items():
             st[key] = structure.multi_tf(key, x["daily"][x["daily"].index < cut], x["h1"][x["h1"].index < cut])
             bars[key] = x["b5"][x["b5"].index.date == d]
             ivs[key] = _vix_iv(key, vix, d)
             daily_prior = x["daily"][x["daily"].index < cut]
             atr_d = float(indicators.atr(daily_prior).iloc[-1]) if len(daily_prior) > 15 else None
+            atrs[key] = atr_d
+            prevs[key] = ({"high": float(daily_prior["High"].iloc[-1]), "low": float(daily_prior["Low"].iloc[-1]),
+                           "close": float(daily_prior["Close"].iloc[-1])} if len(daily_prior) else None)
             reg = day_regime(bars[key], atr_d)
             prev_c = float(daily_prior["Close"].iloc[-1]) if len(daily_prior) else None
             reg["change_pct"] = _r((float(bars[key]["Close"].iloc[-1]) - prev_c) / prev_c * 100) if prev_c else None
@@ -138,7 +141,8 @@ def run(days: int = 40, keys=("NIFTY", "BANKNIFTY"), settings: dict | None = Non
                 hist = hist.tail(600)
                 spot = float(hist["Close"].iloc[-1])
                 m[key] = {"bars5": hist, "path": hist.tail(1), "spot": spot, "s4": st[key]["4H"], "s1": st[key]["1H"],
-                          "flow": 0.0, "chain_flow": None, "chain": model_chain(key, spot, now, ivs[key])}
+                          "flow": 0.0, "chain_flow": None, "chain": model_chain(key, spot, now, ivs[key]),
+                          "atr_d": atrs[key], "prev_d": prevs[key]}
             book.step(now, m)
         end = (times[-1] + pd.Timedelta(minutes=6)).to_pydatetime()
         book.force_close(end, {k: {"spot": float(b["Close"].iloc[-1]),

@@ -117,6 +117,7 @@ class Build(unittest.TestCase):
             mock.patch.object(stocks, "results_calendar", return_value={"S01": {"date": "2026-12-10", "what": "Financial Results"}}),
             mock.patch.object(stocks, "live_oi", return_value={}),
             mock.patch.object(stocks, "load_track", return_value=None),
+            mock.patch.object(stocks.nse_data, "get_trading_holidays", return_value=[]),
         ]
         for p in patches:
             p.start()
@@ -153,12 +154,61 @@ class Build(unittest.TestCase):
         from modules import telegram
         msg = stocks.telegram_summary(out)
         self.assertEqual(len(telegram._chunks(msg)), 1)
-        self.assertLessEqual(len(msg), 1500)
+        self.assertLessEqual(len(msg), 2600)
+        self.assertIn("Events to watch", msg, "the RBI policy (4 Dec) is inside the playbook window")
+        self.assertNotIn("website", msg.lower())
         self.assertIn(out["lists"]["month"]["up"][0], msg)
         self.assertIn(out["lists"]["month"]["down"][0], msg)
         for block in re.findall(r"<pre>(.*?)</pre>", msg, re.S):
             self.assertTrue(all(len(x) <= 32 for x in block.split("\n")))
         self.assertNotIn("capital", msg.lower())
+
+
+class PlaybookTests(unittest.TestCase):
+    def rows(self):
+        names = ["SHRIRAMFIN", "BAJFINANCE", "DLF", "LODHA", "MARUTI", "M&M", "SBIN", "PNB", "HDFCBANK", "ICICIBANK",
+                 "TCS", "INFY", "HCLTECH", "SUNPHARMA", "ITC", "TATASTEEL", "HINDALCO"]
+        r = {s: {"eligible": True, "opt": {"premium_cr": 100 - i}} for i, s in enumerate(names)}
+        r["DLF"]["eligible"] = False  # illiquid / banned today
+        return r
+
+    def test_events_dates_and_stocks(self):
+        from modules import event_playbook as ep
+        pb = ep.build(datetime(2026, 12, 1, 8, 50, tzinfo=IST), self.rows(),
+                      {"TCS": {"date": "2026-12-09", "what": "Financial Results"},
+                       "ZZZ": {"date": "2026-12-09", "what": "Financial Results"}}, use_ai=False)
+        rbi = next(e for e in pb["events"] if e["type"] == "rbi")
+        self.assertEqual(rbi["date"], "2026-12-04")
+        self.assertTrue(rbi["focus"])
+        cut = rbi["cases"][0]
+        ups = [x for g in cut["up"] for x in g["stocks"]]
+        self.assertIn("SHRIRAMFIN", ups)
+        self.assertNotIn("DLF", ups, "only liquid names are suggested")
+        self.assertTrue(all(c["likely"] is None for c in rbi["cases"]), "no AI → no guessed odds")
+        tcs = next(e for e in pb["events"] if e.get("symbol") == "TCS")
+        self.assertIn("INFY", [x for g in tcs["cases"][0]["up"] for x in g["stocks"]], "sector peers move in sympathy")
+        self.assertFalse(any(e.get("symbol") == "ZZZ" for e in pb["events"]), "results only for liquid F&O names")
+        lines = "\n".join(ep.telegram_lines(pb, today=date(2026, 12, 1)))
+        self.assertIn("RBI", lines)
+        self.assertIn("↑", lines)
+        self.assertIn("Focus:", lines)
+
+    def test_ai_odds_are_validated(self):
+        from modules import ai_engine, event_playbook as ep
+        fake = {"events": {"rbi-20261204": {"expect": "A poll of economists expects a hold.",
+                                            "odds": {"Hold, as expected": "likely", "Rate cut or dovish tone": "maybe"}}},
+                "stories": [{"topic": "US tariff deal", "cases": [{"name": "Deal signed", "summary": "Exporters gain.",
+                                                                   "likely": "possible", "up": ["TCS", "FAKE"], "down": []}]}],
+                "model": "test"}
+        with mock.patch.object(ai_engine, "event_playbook", return_value=fake):
+            pb = ep.build(datetime(2026, 12, 1, 8, 50, tzinfo=IST), self.rows(), {}, use_ai=True,
+                          headlines=[{"title": "RBI likely to hold repo rate, says poll", "published": "2026-11-30"}])
+        rbi = next(e for e in pb["events"] if e["type"] == "rbi")
+        odds = {c["name"]: c["likely"] for c in rbi["cases"]}
+        self.assertEqual(odds["Hold, as expected"], "likely")
+        self.assertIsNone(odds["Rate cut or dovish tone"], "only likely / possible / unlikely are kept")
+        self.assertEqual(rbi["expect"], "A poll of economists expects a hold.")
+        self.assertEqual(pb["stories"][0]["cases"][0]["up"][0]["stocks"], ["TCS"], "AI can only name liquid F&O stocks")
 
 
 if __name__ == "__main__":

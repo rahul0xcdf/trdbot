@@ -57,7 +57,13 @@ export function SettingsView() {
   }, [data?.settings, desk?.paper]);
   const set = <K extends keyof PaperSettings>(k: K, v: PaperSettings[K]) => setF((x) => ({ ...x, [k]: v }));
   const allIds = catalog.map((c) => c.id);
-  const enabled = f.strategies ?? allIds;
+  // Same rule as the desk (paper.settings_from): a strategy the saved list never knew about is on.
+  const known = f.strategies_known ?? null;
+  const enabled = f.strategies ? allIds.filter((id) => f.strategies!.includes(id) || (known ? !known.includes(id) : false)) : allIds;
+  const toggle = (id: string, on: boolean) => {
+    if (on && (id === f.primary_strategy || enabled.length <= 1)) return; // keep the primary and at least one on
+    set("strategies", on ? enabled.filter((x) => x !== id) : [...enabled, id]);
+  };
 
   async function save(extra?: Partial<PaperSettings>) {
     setBusy(true);
@@ -76,6 +82,7 @@ export function SettingsView() {
       vix_max: Number(body.vix_max),
       start_date: body.start_date || null,
       strategies: body.strategies,
+      strategies_known: allIds.length ? allIds : (body.strategies_known ?? null),
       primary_strategy: body.primary_strategy,
     };
     try {
@@ -142,7 +149,9 @@ export function SettingsView() {
                     <input
                       type="checkbox"
                       checked={on}
-                      onChange={() => set("strategies", on ? enabled.filter((x) => x !== c.id) : [...enabled, c.id])}
+                      disabled={on && f.primary_strategy === c.id}
+                      title={on && f.primary_strategy === c.id ? "The primary strategy always runs — make another one primary first" : undefined}
+                      onChange={() => toggle(c.id, on)}
                       className="mt-1 accent-[var(--color-accent)]"
                     />
                     <div className="min-w-0 flex-1">
@@ -157,6 +166,7 @@ export function SettingsView() {
                       onClick={(e) => {
                         e.preventDefault();
                         set("primary_strategy", c.id);
+                        if (!on) set("strategies", [...enabled, c.id]); // a primary must run
                       }}
                       className={clsx("press shrink-0 rounded-full border px-2 py-0.5 text-2xs", f.primary_strategy === c.id ? "border-accent-line text-accent" : "border-line text-dim")}
                     >

@@ -7,6 +7,9 @@ and keeps the website's Desk / Order flow / Paper pages current.
   every 3 min  option chains + futures OI → order flow (every cycle for an
                index with an open trade, so exits use fresh option prices)
   every 15 min 4H / 1D / 1H price-action map
+  each 5-min   the live re-plan (modules/replan.py): 15-min market structure →
+               BOS / CHoCH → a new trigger / stop / targets, drawn on the
+               website chart (starts from the 8:45 plan, fetched from the site)
   every 30 min events + headlines, FII/DII cash
   publish      the desk payload to the website (≤ every 2 min, and at once on
                an entry / exit). Website only — nothing goes to Telegram (set
@@ -36,8 +39,8 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from modules import (desk, event_impact, levels as lv, market_data as md, nse_data, options as opt,
-                     orderflow as of, paper, structure)
+from modules import (desk, event_impact, indicators, levels as lv, market_data as md, nse_data, options as opt,
+                     orderflow as of, paper, replan, structure)
 from modules.publish import clean
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -117,6 +120,9 @@ class Runner:
         self.bhav_prev = None
         self.holidays: set[date] = set()
         self.desk: paper.Book | None = None
+        self.morning: dict = {}    # today's 8:45 plan per index (the re-plan's starting point)
+        self.atr_d: dict = {}      # daily ATR (14) up to yesterday, per index
+        self.prev_d: dict = {}     # yesterday's official high / low / close, per index
 
     # ---- helpers ----
     def due(self, name: str, every_s: float) -> bool:
@@ -227,6 +233,13 @@ class Runner:
                     self.cache["daily"][key] = md.get_bars(sym, "2y", "1d")
                     self.cache["h1"][key] = md.get_bars(sym, "1y", "60m")
                     self.cache["struct"][key] = structure.multi_tf(key, self.cache["daily"][key], self.cache["h1"][key])
+                    d = self.cache["daily"][key]
+                    if d is not None and len(d):
+                        d = lv.clean(d)
+                        d = d[d.index.date < now.date()]
+                        if len(d) > 15:
+                            self.atr_d[key] = float(indicators.atr(d).iloc[-1])
+                        self.prev_d[key] = replan.prev_official(d, now.date())
             except Exception as e:
                 self.err(f"structure {key}", e)
             try:
@@ -250,6 +263,10 @@ class Runner:
                     self.cache["fut"][key] = f
             except Exception as e:
                 self.err(f"futures {key}", e)
+        if trading_day and not self.morning and self.due("morning", 600):
+            self.morning = desk.fetch_morning(now.date())
+            if self.morning:
+                print(f"[OK] 8:45 plan loaded for {', '.join(self.morning)}")
         if self.due("events", 1800) or not self.events:
             try:
                 self.events = event_impact.build(now, holidays=self.holidays,
@@ -292,10 +309,23 @@ class Runner:
             b1 = self.cache["bars1"].get(key)
             path = b1[b1.index + pd.Timedelta(minutes=1) <= now] if b1 is not None else None
             spot = row.get("last") or (self.cache["chain"].get(key) or {}).get("spot")
-            out[key] = {"bars5": self.cache["bars5"].get(key), "path": path, "spot": spot,
+            bars5 = self.cache["bars5"].get(key)
+            ctx = paper.intraday_ctx(bars5, now) if bars5 is not None else None
+            if ctx:
+                ctx["atr_d"] = self.atr_d.get(key) or ctx.get("atr_d")
+                ctx["morning"] = self.morning.get(key)
+                ctx["prev_d"] = self.prev_d.get(key)
+            try:
+                rp = replan.for_ctx(key, ctx)
+            except Exception as e:
+                self.err(f"replan {key}", e)
+                rp = None
+            out[key] = {"bars5": bars5, "path": path, "spot": spot,
                         "s4": st.get("4H"), "s1": st.get("1H"), "s1d": st.get("1D"),
                         "flow": ex["score"], "explain": ex, "chain_flow": chf, "fut": fut, "intra": intra,
-                        "chain": self.cache["chain"].get(key)}
+                        "chain": self.cache["chain"].get(key), "ctx": ctx,
+                        "atr_d": ctx.get("atr_d") if ctx else None, "morning": self.morning.get(key),
+                        "prev_d": self.prev_d.get(key), "replan": rp}
         return out
 
     def run_cycle(self, now: datetime, live: bool) -> list[str]:
@@ -309,9 +339,7 @@ class Runner:
             if now >= _hm(self.desk.s["square_off"], now):
                 notes += self.desk.force_close(now, m)
         else:
-            self.desk.ensure_day(now)
-            for key in YF:  # off-hours: still show what the desk would watch
-                m[key]["ctx"] = paper.intraday_ctx(m[key]["bars5"], now) if m[key]["bars5"] is not None else None
+            self.desk.ensure_day(now)  # off-hours: markets() already built the context the desk would watch
         for n in notes:
             send_tg(n)
         self.cycle += 1
@@ -341,6 +369,7 @@ class Runner:
                               "low": ctx["lo"], "crosses": ctx["crosses"], "st15": ctx["st15"].get("label"),
                               "atr5": ctx["atr"], "last_t": ctx["last_t"]} if ctx else None),
                 "watch": paper.watch_notes(key, mk, now),
+                "replan": replan.public(mk.get("replan")),
                 "trade_expiry": (mk.get("chain") or {}).get("expiry"),
                 "trade_expiry_note": (mk.get("chain") or {}).get("expiry_note"),
             }

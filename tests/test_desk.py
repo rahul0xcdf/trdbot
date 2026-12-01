@@ -123,6 +123,21 @@ class Paper(unittest.TestCase):
         self.assertEqual(s["instruments"], ["NIFTY", "BANKNIFTY"])
         self.assertEqual(s["strategies"], strategies.ALL)
 
+    def test_saved_strategy_choices(self):
+        """Website-saved toggles and primary are honoured; strategies added after the save still run."""
+        s = paper.settings_from({"strategies": ["orb15", "ema_cross"], "primary_strategy": "ema_cross",
+                                 "strategies_known": ["orb15", "ema_cross", "trend_pullback"]})
+        self.assertIn("orb15", s["strategies"])
+        self.assertIn("ema_cross", s["strategies"])
+        self.assertNotIn("trend_pullback", s["strategies"], "switched off on the website → stays off")
+        self.assertIn("replan", s["strategies"], "not in the list the user saw → new, runs by default")
+        self.assertEqual(s["primary_strategy"], "ema_cross")
+        all_known = paper.settings_from({"strategies": ["orb15"], "strategies_known": strategies.ALL})
+        self.assertEqual(all_known["strategies"], ["orb15"])
+        self.assertEqual(all_known["primary_strategy"], "orb15", "the primary must be a strategy that runs")
+        exact = paper.settings_from({"strategies": ["orb15", "pdhl"]})
+        self.assertEqual(exact["strategies"], ["orb15", "pdhl"], "a list without strategies_known is exact")
+
     def test_small_account_takes_the_minimum_ticket_inside_the_loss_room(self):
         # ₹20,000 account, 5% target (₹1,000): a 60-pt NIFTY stop risks more than that on every strike,
         # so the desk takes 1 lot on the cheapest-risk strike while it fits today's loss room.

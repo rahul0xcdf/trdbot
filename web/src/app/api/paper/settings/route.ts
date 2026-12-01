@@ -4,6 +4,8 @@ import { getStore } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
+const StrategyId = z.string().regex(/^[a-z0-9_]{1,40}$/);
+
 const SettingsIn = z.object({
   capital: z.number().min(1000).max(1e8),
   risk_per_trade_pct: z.number().min(0.25).max(25),
@@ -16,6 +18,11 @@ const SettingsIn = z.object({
   lot_BANKNIFTY: z.number().int().min(1).max(1000),
   vix_max: z.number().min(10).max(80),
   start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+  // Strategy toggles: ids are checked again by the desk (modules/paper.settings_from).
+  strategies: z.array(StrategyId).max(40).nullable(),
+  /** the strategies the Settings page listed when saved — ones added to the code later still run */
+  strategies_known: z.array(StrategyId).max(40).nullable(),
+  primary_strategy: StrategyId,
 }).partial();
 
 /** GET /api/paper/settings — the saved paper-trading settings (public read). */
