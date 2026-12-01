@@ -7,14 +7,21 @@ Three NIFTY 50 / BANK NIFTY trading reports a day, Mon–Fri (modules/reports.py
   RUN_TYPE:
     premarket  → 8:45 AM IST — global & Indian factors, previous-session
                  levels, Scenario A/B/C with exact triggers, option choice,
-                 final trade-plan table + TRADE DECISION. On the first trading
-                 day of a month it also sends the monthly event calendar.
+                 final trade-plan table + TRADE DECISION, followed by a short
+                 F&O stocks message. On the first trading day of a month the
+                 event calendar is published to the website (not Telegram).
     midday     → 11:45 AM IST — the morning's actual price action, what the
                  morning plan did, after-12 scenarios, HOLD/BOOK/EXIT/WAIT
                  ("afternoon" is accepted as an old alias)
     evening    → 6:00 PM IST — full daily wrap, tomorrow's levels & plans,
                  one trading lesson, upcoming dates
     monthly    → manual — the month's volatility event calendar
+    stocks     → manual — refresh the website's Stocks page (+ the stocks
+                 message to the owner only). It also refreshes after every
+                 premarket / midday / evening report.
+
+Telegram gets exactly four things: the 8:45 report, the stocks message, the
+11:45 report and the 6 PM report. The paper desk (live.py) is website-only.
     listen     → manual only — answers Telegram slash commands
                  (long-polls getUpdates for LISTEN_MINUTES minutes)
 
@@ -210,13 +217,13 @@ def _first_trading_day_of_month() -> bool:
 
 
 def flow_premarket():
-    """8:45 AM — pre-market trade plan (+ the monthly calendar on day 1)."""
+    """8:45 AM — pre-market trade plan (+ the monthly calendar on the website on day 1)."""
     message, data = reports.build_premarket()
     _send(message)
     publish.publish_report("premarket", message, data)
     try:
         if _first_trading_day_of_month():
-            flow_monthly()
+            flow_monthly(telegram=False)
     except Exception as e:  # the calendar must never cost us the morning plan
         print(f"[WARN] monthly calendar skipped: {e}")
 
@@ -228,10 +235,11 @@ def flow_midday():
     publish.publish_report("midday", message, data)
 
 
-def flow_monthly():
-    """Monthly volatility event calendar."""
+def flow_monthly(telegram: bool = True):
+    """Monthly volatility event calendar (Telegram only when run by hand)."""
     message, data = reports.build_monthly()
-    _send(message)
+    if telegram:
+        _send(message)
     publish.publish_report("monthly", message, data)
 
 
@@ -242,6 +250,31 @@ def flow_evening():
     publish.publish_report("evening", message, data)
     if not DRY_RUN:
         _log_snapshot(data)
+
+
+def flow_stocks():
+    """F&O stock radar for the website's Stocks page (modules/stocks.py). The short Telegram
+    version goes out after the 8:45 report (everyone) or on a manual run (owner only)."""
+    from datetime import datetime
+    from modules import desk, stocks
+    from modules.telegram import IST
+    payload = stocks.build(datetime.now(IST), session=RUN_TYPE)
+    if not payload.get("ok"):
+        print(f"[WARN] stock radar: {payload.get('reason')}")
+        return
+    desk.publish(payload)
+    if RUN_TYPE in ("premarket", "stocks"):
+        _send(stocks.telegram_summary(payload), share=RUN_TYPE == "premarket")
+
+
+def _refresh_stocks():
+    """After a report: refresh the Stocks page. Best-effort — the report has already gone out."""
+    if RUN_TYPE not in ("premarket", "midday", "evening") or os.environ.get("STOCKS_REFRESH", "").strip().lower() in ("false", "0", "no"):
+        return
+    try:
+        flow_stocks()
+    except Exception as e:
+        print(f"[WARN] stock radar skipped: {e}")
 
 
 def flow_listen():
@@ -264,6 +297,7 @@ FLOWS = {
     "midday": flow_midday,
     "evening": flow_evening,
     "monthly": flow_monthly,
+    "stocks": flow_stocks,
     "listen": flow_listen,
 }
 
@@ -353,6 +387,7 @@ def main():
         if not _skip_if_outside_window():
             flow()
             _start_live_desk()
+            _refresh_stocks()
         failed = False
     finally:
         # Book the next report even if this one failed or was skipped, so

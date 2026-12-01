@@ -1,5 +1,6 @@
 import type { DeskPayload, LabReport, PaperSettings, PaperTrade } from "../desk-types";
 import type { MetricRow, Session, Snapshot, SnapshotMeta } from "../types";
+import type { StockRadar } from "../stock-types";
 
 export interface ListFilter {
   limit?: number;
@@ -30,6 +31,9 @@ export interface Store {
   /** Strategy lab report (tools/strategy_lab.py). */
   putLab(r: LabReport): Promise<void>;
   getLab(): Promise<LabReport | null>;
+  /** Stock options radar (modules/stocks.py). */
+  putStocks(r: StockRadar): Promise<void>;
+  getStocks(): Promise<StockRadar | null>;
 }
 
 /** Split a desk payload into what is stored as "latest" and the trades to upsert. */

@@ -199,6 +199,49 @@ class Paper(unittest.TestCase):
         rows = book.leaderboard()
         self.assertEqual({r["id"] for r in rows}, {"orb15", "ema_cross", "straddle920"})
 
+    def test_telegram_alerts_are_short_and_show_no_capital(self):
+        import re
+        sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+        import live
+        days = ["2026-11-23", "2026-11-24", "2026-11-25"]
+        rng = np.random.default_rng(3)
+        sess = [list(26000 + np.cumsum(rng.normal(0, 8, 75))) for _ in days[:-1]]
+        up = list(26000 + np.linspace(0, 160, 75) + rng.normal(0, 6, 75))
+        df = session_bars(days, sess + [up])
+        book = paper.Book({"instruments": ["NIFTY"], "strategies": ["orb15", "ema_cross"],
+                           "primary_strategy": "orb15", "capital": 1e6})
+        notes = []
+        for t in df[df.index.date == date(2026, 11, 25)].index:
+            now = (t + pd.Timedelta(minutes=5, seconds=30)).to_pydatetime()
+            notes += book.step(now, {"NIFTY": model_market("NIFTY", df[df.index <= t], now)})
+        end = datetime(2026, 11, 25, 15, 31, tzinfo=IST)
+        notes += book.force_close(end, {"NIFTY": model_market("NIFTY", df, end)})
+        notes.append(live.day_summary(book, end))
+        self.assertTrue(any("Paper BUY" in n for n in notes), notes)
+        self.assertTrue(any("Paper EXIT" in n for n in notes), notes)
+        for n in notes:
+            plain = re.sub(r"<[^>]+>", "", n).lower()
+            for word in ("equity", "capital", " of ₹", "risk ₹"):
+                self.assertNotIn(word, plain, n)
+            self.assertLessEqual(len(n), 700, n)
+            self.assertEqual(n.count("<pre>"), n.count("</pre>"))
+
+    def test_paper_desk_stays_off_telegram_by_default(self):
+        from unittest import mock
+        sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+        import live
+        from modules import telegram
+        env = {"TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_CHAT_ID": "c"}
+        with mock.patch.dict(os.environ, env, clear=False), mock.patch.object(telegram, "send_telegram") as sent:
+            os.environ.pop("PAPER_TELEGRAM", None)
+            os.environ.pop("DRY_RUN", None)
+            live.send_tg("📝 Paper BUY · test")
+            sent.assert_not_called()
+            os.environ["PAPER_TELEGRAM"] = "1"
+            live.send_tg("📝 Paper BUY · test")
+            sent.assert_called_once()
+            os.environ.pop("PAPER_TELEGRAM", None)
+
     def test_trailed_stop_does_not_replay_old_candles(self):
         desk = paper.Desk({"instruments": ["NIFTY"]}, strategy=strategies.REGISTRY["trend_pullback"])
         now = datetime(2026, 11, 25, 10, 0, 30, tzinfo=IST)

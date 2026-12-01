@@ -202,6 +202,11 @@ export function usePaperSettings() {
   );
 }
 
+export function useStocks() {
+  const r = usePolled<{ stocks: import("./stock-types").StockRadar | null; error?: string }>("/api/stocks", 5 * 60_000);
+  return { radar: r.data?.stocks ?? null, loading: r.loading, error: r.error ?? r.data?.error ?? null };
+}
+
 export function useLab() {
   const r = usePolled<{ lab: import("./desk-types").LabReport | null; error?: string }>("/api/lab", 10 * 60_000);
   return { lab: r.data?.lab ?? null, loading: r.loading, error: r.error ?? r.data?.error ?? null };

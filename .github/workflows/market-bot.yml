@@ -24,6 +24,7 @@ on:
           - midday
           - evening
           - monthly
+          - stocks      # website Stocks page only (also refreshed after each report)
           - afternoon   # old name for midday (kept for queued timer hops)
       audience:
         description: "Who gets it (owner = only you — use for test runs)"

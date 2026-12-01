@@ -68,7 +68,7 @@ DEFAULTS = {
     "vix_max": 24.0,
     "start_date": None,              # journal counts trades from this day (YYYY-MM-DD)
     "strategies": None,              # ids to run (None = all, see strategies.REGISTRY)
-    "primary_strategy": "trend_pullback",  # the one whose entries / exits go to Telegram
+    "primary_strategy": "trend_pullback",  # "your strategy" (its alerts go to Telegram only with PAPER_TELEGRAM=1)
 }
 
 # ── Costs (approximate, per Zerodha-style discount broker) ────────────────────
@@ -440,6 +440,30 @@ def choose_option(key: str, side: str, chain: dict | None, spot: float, stop: fl
     return None, why, tried
 
 
+# ── Telegram alerts (short; trade details only — no capital / equity) ──────────
+
+def _p(x) -> str:
+    return "n/a" if x is None else (f"₹{x:,.0f}" if x >= 20 else f"₹{x:,.1f}")
+
+
+def tg_entry(name: str, qty: int, lot: int, prem: float, p_stop: float, p_tgt: float, key: str,
+             spot: float, stop_spot: float, tgt_spot: float, setup: str) -> str:
+    idx = "NIFTY" if key == "NIFTY" else "BANKNIFTY"
+    lots = max(int(round(qty / lot)), 1) if lot else 1
+    rows = [("", "Option", idx), ("Buy", _p(prem), f"{spot:,.0f}"), ("Stop", _p(p_stop), f"{stop_spot:,.0f}"),
+            ("Target", _p(p_tgt), f"{tgt_spot:,.0f}")]
+    w = [max(len(r[i]) for r in rows) for i in range(3)]
+    table = "\n".join(f"{r[0]:<{w[0]}}  {r[1]:>{w[1]}}  {r[2]:>{w[2]}}".rstrip() for r in rows)
+    return (f"📝 <b>Paper BUY · {name}</b>\n{lots} lot ({qty} qty) · {setup}\n<pre>{table}</pre>")
+
+
+def tg_exit(name: str, result: str | None, px: float | None, reason: str, pnl: float, day: float) -> str:
+    emoji = "✅" if result == "win" else "🛑" if result == "loss" else "➖"
+    sold = f"Sold {_p(px)} · " if px is not None else ""
+    return (f"{emoji} <b>Paper EXIT · {name}</b>\n{sold}{reason}\n"
+            f"P&amp;L <b>{'+' if pnl >= 0 else '−'}₹{abs(pnl):,.0f}</b> · today {'+' if day >= 0 else '−'}₹{abs(day):,.0f}")
+
+
 # ── The desk ──────────────────────────────────────────────────────────────────
 
 def _pnl(trade: dict, exit_px: float) -> dict:
@@ -667,11 +691,8 @@ class Desk:
         self._log(now, f"ENTRY {trade['option']['name']} — {sig['setup']}", "entry")
         if not fit["ok"]:
             return None  # recorded for the strategy's 1-lot record only; no alert
-        return (f"📝 <b>PAPER BUY</b> [{self.strat.name}] {qty} × {choice['name']} @ ₹{choice['premium']:,.2f}\n"
-                f"{INDEX_CFG[key]['label']} {spot:,.0f} · {sig['setup']} ({trade['trend_4h']})\n"
-                f"SL {sig['stop_spot']:,.0f} (≈₹{choice['p_stop']:,.1f}) · Target {target:,.0f} "
-                f"(≈₹{choice['p_target']:,.1f}) · R:R 1:{rr}\n"
-                f"Risk ₹{choice['risk_rs']:,.0f} of ₹{self.equity:,.0f}")
+        return tg_entry(choice["name"], qty, choice["lot"], choice["premium"], choice["p_stop"], choice["p_target"],
+                        key, spot, sig["stop_spot"], target, sig["setup"])
 
     def _mark_px(self, tr: dict, m: dict, spot: float, now: datetime) -> tuple[float, str]:
         leg = _leg(m.get("chain") or {}, tr["option"]["strike"], tr["option"]["kind"]) \
@@ -702,10 +723,7 @@ class Desk:
         self._log(now, f"EXIT {tr['option']['name']} — {reason}: ₹{tr['pnl']['net']:+,.0f}", "exit")
         if not _fits(tr):
             return None
-        emoji = "✅" if tr["result"] == "win" else "🛑" if tr["result"] == "loss" else "➖"
-        return (f"{emoji} <b>PAPER EXIT</b> [{self.strat.name}] {tr['option']['name']} @ ₹{px:,.2f} — {reason}\n"
-                f"P&L ₹{tr['pnl']['net']:+,.0f} ({tr['pnl']['r']:+.2f}R) · Day ₹{d['realised']:+,.0f} · "
-                f"Equity ₹{self.equity:,.0f}")
+        return tg_exit(tr["option"]["name"], tr["result"], px, reason, tr["pnl"]["net"], d.get("realised_fit", d["realised"]))
 
     def _manage(self, tr: dict, now: datetime, m: dict) -> str | None:
         if tr.get("legs"):
@@ -830,7 +848,8 @@ class Desk:
         self.st["trades"].append(tr)
         d["status"] = "in trade"
         self._log(now, f"ENTRY {tr['option']['name']}", "entry")
-        return [f"📝 <b>PAPER SELL</b> [{self.strat.name}] {tr['option']['name']} for ₹{credit:,.2f} · SL 25%/leg"]
+        return [f"📝 <b>Paper SELL · {tr['option']['name'].replace(' (short)', '')}</b>\n"
+                f"Credit ₹{credit:,.0f} · {lot} qty · stop +25% per leg · exit {self.s['square_off']}"]
 
     def _leg_ask(self, tr, leg, m, spot, now) -> tuple[float, str]:
         ch = m.get("chain") or {}
@@ -882,7 +901,8 @@ class Desk:
             dd["losses"] += tr["result"] == "loss"
             dd["status"] = "active"
             self._log(now, f"EXIT {tr['option']['name']} — {reason}: ₹{tr['pnl']['net']:+,.0f}", "exit")
-            return f"[{self.strat.name}] straddle closed — {reason}: ₹{tr['pnl']['net']:+,.0f}"
+            return tg_exit(tr["option"]["name"].replace(" (short)", ""), tr["result"], None, reason, tr["pnl"]["net"],
+                           dd.get("realised_fit", dd["realised"]))
         return None
 
     def _exit_stop(self, tr, now, m, level) -> str:
@@ -1099,7 +1119,7 @@ class Book:
     """
     One paper account per strategy, all on the same live data and the same
     money-management rules. The primary strategy's entries / exits are the
-    ones sent to Telegram; the rest are compared on the website.
+    ones that would go to Telegram (only with PAPER_TELEGRAM=1); all are compared on the website.
     """
 
     def __init__(self, settings: dict | None, history: list[dict] | None = None, states: dict | None = None,

@@ -112,6 +112,18 @@ def assert_telegram_safe(tc, msg):
     return chunks
 
 
+def assert_short(tc, msg, max_chars=1500):
+    """The Telegram version is one phone screen: one message, phone-width tables, no capital figures."""
+    tc.assertLessEqual(len(msg), max_chars, f"report is {len(msg)} chars")
+    tc.assertEqual(len(telegram._chunks(msg)), 1)
+    for block in re.findall(r"<pre>(.*?)</pre>", msg, re.S):
+        for line in block.split("\n"):
+            tc.assertLessEqual(len(line), 34, f"table line too wide for a phone: {line!r}")
+    plain = re.sub(r"<[^>]+>", "", msg).lower()
+    for word in ("capital", "equity", "daily loss limit", "per-trade", "risk ≈", "% of"):
+        tc.assertNotIn(word, plain)
+
+
 class ReportTests(unittest.TestCase):
     def setUp(self):
         self._tmp = reports.PLAN_PATH
@@ -125,34 +137,36 @@ class ReportTests(unittest.TestCase):
     def test_premarket(self):
         now = IST.localize(datetime(2026, 11, 25, 8, 45))
         msg, data = render(reports.build_premarket, "pre", now)
-        for s in ("PRE-MARKET REPORT", "GIFT Nifty", "A — Bullish", "B — Bearish", "C — No-trade",
-                  "FINAL 8:45 AM TRADE PLAN", "BEST SETUP:", "SECONDARY SETUP:", "NO-TRADE ZONE:",
-                  "TRADE DECISION", "Market Bias:", "Position Size:", "Action:", "India VIX", "FII / DII"):
+        for s in ("Pre-market", "Mood:", "GIFT Nifty", "VIX", "FII", "Prev close", "Bias", "Buy above",
+                  "Sell below", "Today", "Entry", "Stop", "Target", "Qty", "lot"):
             self.assertIn(s, msg)
+        self.assertRegex(msg, r"(✅ <b>Today: BUY|⛔ <b>Today: NO TRADE)")
         self.assertTrue(reports.PLAN_PATH.exists(), "day plan saved for the midday report")
+        # the website still gets the full plan
+        self.assertIn("bull", data["web"]["plans"]["NIFTY"]["scenarios"])
         assert_telegram_safe(self, msg)
+        assert_short(self, msg)
 
     def test_midday_uses_morning_plan(self):
         pre = IST.localize(datetime(2026, 11, 25, 8, 45))
         render(reports.build_premarket, "pre", pre)
         now = IST.localize(datetime(2026, 11, 25, 11, 45))
         msg, _ = render(reports.build_midday, "live", now)
-        for s in ("MIDDAY REPORT", "First 15-min range", "First 30-min", "VWAP", "Morning plan",
-                  "What is happening now?", "What is likely after 12 PM?", "1. Bullish", "2. Bearish",
-                  "3. Range-bound", "TRADE DECISION", "Action:"):
+        for s in ("Midday", "Now", "Day", "VWAP", "Trend", "Morning plan", "👉"):
             self.assertIn(s, msg)
-        self.assertRegex(msg, r"(HOLD|BOOK PROFIT|TRAIL|EXIT|WAIT|ENTER NEW TRADE|NO TRADE)")
+        self.assertRegex(msg, r"(HOLD|BOOK PROFIT|TRAIL|EXIT|WAIT|BUY (CE|PE)|NO TRADE)")
         assert_telegram_safe(self, msg)
+        assert_short(self, msg)
 
     def test_evening(self):
         now = IST.localize(datetime(2026, 11, 25, 18, 0))
         msg, _ = render(reports.build_evening, "eod", now)
-        for s in ("DAILY MARKET REPORT", "Market summary", "Buyers stepped in at", "Sellers stepped in at",
-                  "False breakouts", "Tomorrow's setup", "Bullish above", "Bearish below",
-                  "Tomorrow's bullish plan", "Tomorrow's bearish plan", "Tomorrow's no-trade zone",
-                  "Trading lesson", "TRADE DECISION (for tomorrow)"):
+        for s in ("Day wrap", "Close", "Change", "FII", "What happened", "Tomorrow", "Buy above", "Sell below",
+                  "Expiry"):
             self.assertIn(s, msg)
+        self.assertRegex(msg, r"(Plan: BUY (NIFTY|BANKNIFTY) (CE|PE)|No trade planned)")
         assert_telegram_safe(self, msg)
+        assert_short(self, msg)
 
     def test_monthly(self):
         now = IST.localize(datetime(2026, 12, 1, 8, 45))
@@ -161,8 +175,17 @@ class ReportTests(unittest.TestCase):
         self.assertIn("RBI MPC policy decision (meeting 2–4 Dec)", [e["event"] for e in ev])
         self.assertTrue(any(e["date"] == date(2026, 12, 29) and e["impact"] == "HIGH" for e in ev))
         self.assertTrue(any(e["date"] == date(2026, 12, 25) and e["type"] == "holiday" for e in ev))
-        self.assertIn("HIGH", msg)
+        self.assertIn("RBI MPC", msg)
+        self.assertIn("🔴", msg)
+        self.assertIn("Trade light", msg)
         assert_telegram_safe(self, msg)
+        assert_short(self, msg)
+
+    def test_money_reasons_never_show_capital(self):
+        r = reports._no_capital("the trend-side setup is valid, but one BANK NIFTY lot costs ₹37,371 — more than "
+                                "80% of your capital (₹16,000)")
+        self.assertEqual(r, "the trend-side setup is valid, but 1 lot doesn't fit your money settings (details on the website)")
+        self.assertEqual(reports._no_capital("price is stretched from VWAP"), "price is stretched from VWAP")
 
 
 if __name__ == "__main__":

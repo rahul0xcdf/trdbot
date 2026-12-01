@@ -12,6 +12,8 @@ import type { DeskPayload } from "../desk-types";
 import demoDesk from "@/demo/desk.json";
 import demoLab from "@/demo/lab.json";
 import type { LabReport } from "../desk-types";
+import demoStocks from "@/demo/stocks.json";
+import type { StockRadar } from "../stock-types";
 
 export type { Store } from "./types";
 
@@ -33,6 +35,7 @@ class DemoStore extends MemoryStore {
     this.desk = latest;
     trades.forEach((t) => this.trades.set(t.id, t));
     this.lab = demoLab as unknown as LabReport;
+    this.stocks = demoStocks as unknown as StockRadar;
   }
 }
 

@@ -2,6 +2,7 @@ import { isoDateIST } from "../format";
 import { toMeta } from "../derive";
 import type { MetricRow, Session, Snapshot, SnapshotMeta } from "../types";
 import type { DeskPayload, LabReport, PaperSettings, PaperTrade } from "../desk-types";
+import type { StockRadar } from "../stock-types";
 import { splitDesk, type ListFilter, type Store } from "./types";
 
 /** In-memory store. Also the base for the file store and the demo store. */
@@ -15,6 +16,7 @@ export class MemoryStore implements Store {
   protected trades = new Map<string, PaperTrade>();
   protected settings: { settings: Partial<PaperSettings>; updated_at: string } | null = null;
   protected lab: LabReport | null = null;
+  protected stocks: StockRadar | null = null;
 
   async putSnapshot(s: Snapshot) {
     this.snaps.set(s.id, s);
@@ -82,6 +84,13 @@ export class MemoryStore implements Store {
   }
   async getLab() {
     return this.lab;
+  }
+  async putStocks(r: StockRadar) {
+    this.stocks = { ...r, received_at: new Date().toISOString() };
+    await this.persist();
+  }
+  async getStocks() {
+    return this.stocks;
   }
   protected async persist() {}
 }

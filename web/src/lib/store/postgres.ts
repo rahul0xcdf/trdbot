@@ -3,6 +3,7 @@ import { getPool } from "../db";
 import { toMeta } from "../derive";
 import type { MetricRow, Session, Snapshot, SnapshotMeta } from "../types";
 import type { DeskPayload, LabReport, PaperSettings, PaperTrade } from "../desk-types";
+import type { StockRadar } from "../stock-types";
 import { splitDesk, type ListFilter, type Store } from "./types";
 
 /**
@@ -177,6 +178,20 @@ export class PostgresStore implements Store {
   async getLab() {
     const rows = await this.q<{ payload: LabReport }>(`select payload from desk_state where id = 'lab'`);
     return rows[0]?.payload ?? null;
+  }
+
+  /** Stock radar: one row in desk_state (id = 'stocks'), like the lab report — no migration needed. */
+  async putStocks(r: StockRadar) {
+    await this.q(
+      `insert into desk_state (id, generated_at, payload) values ('stocks', $1, $2::jsonb)
+       on conflict (id) do update set generated_at = excluded.generated_at, payload = excluded.payload, received_at = now()`,
+      [r.generated_at, JSON.stringify(r)],
+    );
+  }
+
+  async getStocks() {
+    const rows = await this.q<{ payload: StockRadar; received_at: Date }>(`select payload, received_at from desk_state where id = 'stocks'`);
+    return rows[0] ? { ...rows[0].payload, received_at: new Date(rows[0].received_at).toISOString() } : null;
   }
 
   /** Round-trip check for /api/health. */

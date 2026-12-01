@@ -171,7 +171,7 @@ function TabBar({ path }: { path: string }) {
   return (
     <>
       <nav className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-line bg-bg/85 backdrop-blur-xl lg:hidden">
-        <div className="mx-auto grid max-w-lg grid-cols-5 px-1">
+        <div className="mx-auto grid max-w-lg px-1" style={{ gridTemplateColumns: `repeat(${tabs.length + 1}, minmax(0, 1fr))` }}>
           {tabs.map((n) => {
             const active = isActive(n.href, path);
             const Icon = n.icon;

@@ -1,6 +1,7 @@
 import { promises as fs } from "fs";
 import path from "path";
 import type { DeskPayload, LabReport, PaperSettings, PaperTrade } from "../desk-types";
+import type { StockRadar } from "../stock-types";
 import type { MetricRow, Snapshot } from "../types";
 import { MemoryStore } from "./memory";
 
@@ -30,6 +31,7 @@ export class FileStore extends MemoryStore {
         trades?: PaperTrade[];
         settings?: { settings: Partial<PaperSettings>; updated_at: string } | null;
         lab?: LabReport | null;
+        stocks?: StockRadar | null;
       };
       j.snapshots.forEach((s) => this.snaps.set(s.id, s));
       j.metrics.forEach((m) => this.metrics.set(new Date(m.ts).toISOString(), m));
@@ -37,6 +39,7 @@ export class FileStore extends MemoryStore {
       (j.trades ?? []).forEach((t) => this.trades.set(t.id, t));
       this.settings = j.settings ?? null;
       this.lab = j.lab ?? null;
+      this.stocks = j.stocks ?? null;
     } catch {
       /* first run */
     }
@@ -51,6 +54,7 @@ export class FileStore extends MemoryStore {
         trades: [...this.trades.values()],
         settings: this.settings,
         lab: this.lab,
+        stocks: this.stocks,
       });
       await fs.writeFile(path.join(this.dir, "store.json"), body);
     } catch (e) {

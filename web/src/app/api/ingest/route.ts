@@ -1,7 +1,8 @@
 import { revalidatePath } from "next/cache";
 import { getStore, isDemo } from "@/lib/store";
-import { DeskIn, LabIn, MetricsIn, SnapshotIn, toMetricRows, toSnapshot, tokenOk } from "@/lib/ingest";
+import { DeskIn, LabIn, MetricsIn, SnapshotIn, StocksIn, toMetricRows, toSnapshot, tokenOk } from "@/lib/ingest";
 import type { DeskPayload, LabReport } from "@/lib/desk-types";
+import type { StockRadar } from "@/lib/stock-types";
 
 export const dynamic = "force-dynamic";
 
@@ -9,7 +10,8 @@ export const dynamic = "force-dynamic";
  * POST /api/ingest — called by the Python engine (modules/publish.py).
  * Auth: Authorization: Bearer <INGEST_TOKEN>.
  * Body: a snapshot payload, {kind: "metrics", rows: [...]} from tools/backfill_web.py,
- * or {kind: "desk", ...} from live.py (live desk + paper trades).
+ * {kind: "desk", ...} from live.py (live desk + paper trades), or {kind: "stocks", ...}
+ * from modules/stocks.py (the Stocks page).
  */
 export async function POST(req: Request) {
   if (!tokenOk(req.headers.get("authorization"), process.env.INGEST_TOKEN)) {
@@ -35,6 +37,13 @@ export async function POST(req: Request) {
     if (!l.success) return Response.json({ error: "invalid lab report", issues: l.error.issues.slice(0, 5) }, { status: 422 });
     await store.putLab(l.data as unknown as LabReport);
     return Response.json({ ok: true, id: `lab:${l.data.generated_at}`, storage: store.kind });
+  }
+
+  if ((body as { kind?: string })?.kind === "stocks") {
+    const s = StocksIn.safeParse(body);
+    if (!s.success) return Response.json({ error: "invalid stock radar", issues: s.error.issues.slice(0, 5) }, { status: 422 });
+    await store.putStocks(s.data as unknown as StockRadar);
+    return Response.json({ ok: true, id: `stocks:${s.data.generated_at}`, storage: store.kind });
   }
 
   if ((body as { kind?: string })?.kind === "metrics") {

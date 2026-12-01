@@ -57,6 +57,17 @@ export const LabIn = z.object({
   strategies: z.array(z.record(z.string(), z.any())).max(30),
 }).passthrough();
 
+/** Stock options radar (modules/stocks.py via bot.py). */
+export const StocksIn = z.object({
+  kind: z.literal("stocks"),
+  ok: z.literal(true),
+  schema: z.number().int().min(1),
+  generated_at: z.string().refine((s) => !Number.isNaN(Date.parse(s)), "generated_at must be an ISO time"),
+  lists: z.record(z.string(), z.record(z.string(), z.array(z.string()).max(20))),
+  stocks: z.record(z.string(), z.record(z.string(), z.any())),
+  universe: z.array(z.object({ symbol: z.string().min(1).max(32) }).passthrough()).max(400),
+}).passthrough();
+
 export const MetricsIn = z.object({
   kind: z.literal("metrics"),
   rows: z.array(MetricZ).max(5000),

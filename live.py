@@ -9,7 +9,8 @@ and keeps the website's Desk / Order flow / Paper pages current.
   every 15 min 4H / 1D / 1H price-action map
   every 30 min events + headlines, FII/DII cash
   publish      the desk payload to the website (≤ every 2 min, and at once on
-               an entry / exit); entries and exits also go to Telegram (owner only)
+               an entry / exit). Website only — nothing goes to Telegram (set
+               PAPER_TELEGRAM=1 to get entry / exit alerts there)
 
 Runs on GitHub Actions ("Live Desk" workflow, two legs because a job is capped
 at 6 hours) or locally:
@@ -87,8 +88,9 @@ def _revive(obj, keys=("t", "signal_t", "checked_t", "bar_t", "formed_t")):
 
 
 def send_tg(text: str):
+    """The paper desk stays off Telegram unless PAPER_TELEGRAM=1 (the reports are what go there)."""
     token, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
-    if not token or not chat or os.environ.get("DRY_RUN") or os.environ.get("PAPER_TELEGRAM", "1") == "0":
+    if not token or not chat or os.environ.get("DRY_RUN") or os.environ.get("PAPER_TELEGRAM", "0").strip() != "1":
         print("[TG]", text.replace("\n", " | "))
         return
     try:
@@ -361,6 +363,38 @@ class Runner:
             self.last_pub = time.time()
 
 
+def _money(x: float) -> str:
+    return f"{'+' if x >= 0 else '−'}₹{abs(x):,.0f}"
+
+
+def day_summary(book: paper.Book, now: datetime) -> str:
+    """End-of-day Telegram summary: your strategy's day, the strategies that traded, the overall leader.
+    Short, and no capital / equity figures."""
+    lines = [f"📊 <b>Paper desk · {now:%a %d %b}</b>"]
+    prim = book.desks.get(book.primary)
+    if prim:
+        v = prim.st["day"].get("verdict") or {}
+        n = v.get("trades", 0)
+        lines.append(f"Your strategy ({prim.strat.name}): " + (
+            f"<b>{_money(v.get('pnl') or 0)}</b> · {n} trade{'s' if n != 1 else ''} "
+            f"({v.get('wins', 0)} won, {v.get('losses', 0)} lost)" if n else "no trade — no setup passed every filter"))
+    board = book.leaderboard()
+    traded = [x for x in board if x.get("today_trades")]
+    traded.sort(key=lambda x: -(x["today"] or 0))
+    if traded:
+        rows = [(x["name"][:20], _money(x["today"] or 0).replace("₹", "")) for x in traded[:5]]
+        w = max(len(a) for a, _ in rows)
+        body = "\n".join(f"{a:<{w}}  {b:>8}" for a, b in rows)
+        lines.append(f"<pre>{'Traded today':<{w}}  {'P&L ₹':>8}\n{body}</pre>".replace("&", "&amp;"))
+    lead = next((x for x in board if (x["all"] or {}).get("trades")), None)
+    if lead:
+        a = lead["all"]
+        n = a.get("trades") or 0
+        lines.append(f"Overall leader: {lead['name']} ({_money(a.get('net') or 0)}, {n} trade{'s' if n != 1 else ''}, "
+                     f"{a.get('win_rate') or 0:.0f}% won)")
+    return "\n".join(lines)
+
+
 def dispatch_next_leg(now: datetime):
     """Start the afternoon leg (a job can't run past 6 h)."""
     import chain
@@ -423,16 +457,7 @@ def main():
         for n in notes:
             send_tg(n)
         r.run_cycle(now, live=False)
-        lines = [f"📊 <b>Paper desk — {now:%d %b}</b> (1 lot per signal, today / all-time)"]
-        for row in r.desk.leaderboard():
-            a = row["all"] or {}
-            star = "★ " if row["id"] == r.desk.primary else ""
-            lines.append(f"{star}{row['name']}: ₹{row['today'] or 0:+,.0f} today · ₹{a.get('net') or 0:+,.0f} "
-                         f"({a.get('trades') or 0} trades, {a.get('win_rate') or 0:.0f}% win)")
-        prim = r.desk.desks.get(r.desk.primary)
-        if prim:
-            lines.append(f"\nYour account ({prim.strat.name}): {(prim.st['day'].get('verdict') or {}).get('text', '')}")
-        send_tg("\n".join(lines))
+        send_tg(day_summary(r.desk, now))
     else:
         r.publish(now, r.markets(now), "live")
         r.save(now)

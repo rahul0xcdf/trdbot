@@ -1,6 +1,7 @@
 import {
   Activity,
   BarChart3,
+  ChartNoAxesCombined,
   CalendarDays,
   CandlestickChart,
   Gauge,
@@ -24,6 +25,7 @@ export const NAV = [
   { href: "/desk", label: "Desk", icon: Radar, primary: true, tab: true },
   { href: "/paper", label: "Paper", icon: Wallet, primary: true, tab: true },
   { href: "/flow", label: "Flow", icon: Waves, primary: true, tab: true },
+  { href: "/stocks", label: "Stocks", icon: ChartNoAxesCombined, primary: true, tab: true },
   { href: "/report", label: "Report", icon: FileBarChart, primary: true },
   { href: "/calendar", label: "Events", icon: CalendarDays, primary: true },
   { href: "/setups", label: "Plan", icon: Target, primary: true, tab: true },

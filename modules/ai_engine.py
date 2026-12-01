@@ -412,6 +412,48 @@ Hard rules:
 - Simple words a beginner understands; no hype, no emojis."""
 
 
+STOCK_RULES = """You are a senior Indian equity-derivatives analyst. For each NSE F&O stock below
+you get computed facts (returns, futures open-interest buildup, buyer/seller volume
+share, put/call ratio, upcoming board meeting) plus the last 7 days of news
+headlines and NSE filings.
+Hard rules:
+- Use ONLY the facts and headlines given. Never invent news, numbers, targets or dates.
+- "tone" judges ONLY the news / filings / upcoming event for the stock's price over the
+  next weeks: integer -2 (clearly negative) .. 0 (nothing material, or mixed) .. +2
+  (clearly positive). Generic price-recap or "stock to watch" headlines are 0.
+- "why": one plain sentence (max 28 words) on why the stock may move, joining the data
+  and the news. No numbers that are not in the facts. No certainty.
+- "catalyst": the single most important news item / event in max 10 words, or "".
+- "risk": what could make the move fail, max 12 words (e.g. results date, stretched move).
+- Simple words, no hype, no emojis."""
+
+
+def stock_notes(facts: dict) -> dict | None:
+    """
+    Gemini reads the stock radar's candidates. Returns
+    {"theme": str, "model": str, "stocks": {SYMBOL: {tone, why, catalyst, risk}}} or None.
+    """
+    syms = list((facts.get("stocks") or {}).keys())
+    prompt = f"""{STOCK_RULES}
+
+## Facts (JSON)
+{json.dumps(facts, default=str)}
+
+Return ONLY a JSON object:
+{{
+  "theme": "2 sentences: what is driving F&O stocks this week (sectors, news) — from the facts only",
+  "stocks": {{"<SYMBOL>": {{"tone": 0, "why": "...", "catalyst": "...", "risk": "..."}}, ...one entry for each of: {", ".join(syms)}}}
+}}"""
+    try:
+        out = _call_gemini(prompt, max_tokens=12288)
+        stocks = {k: v for k, v in (out.get("stocks") or {}).items() if k in syms and isinstance(v, dict)}
+        print(f"[OK] stock_notes: {len(stocks)}/{len(syms)} stocks")
+        return {"theme": str(out.get("theme") or "").strip(), "stocks": stocks, "model": GEMINI_MODEL}
+    except Exception as e:
+        print(f"[WARN] stock_notes: AI skipped ({e})")
+        return None
+
+
 def narrate(kind: str, facts: dict, fields: dict[str, str]) -> dict | None:
     """
     Ask Gemini to explain already-computed report facts in plain language.
