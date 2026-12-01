@@ -328,7 +328,8 @@ def telegram_lines(pb: dict | None, max_events: int = 3, days: int = 10, today: 
             ups, dns = _groups(c["up"]), _groups(c["down"])
             if not ups and not dns:
                 if c.get("likely") == "likely":
-                    out.append(f"• If {esc(_case_name(c['name']))}{esc(lk)}: {esc(re.split(r'(?<=[.:])\s+', c['summary'])[0][:110])}")
+                    first = re.split(r"(?<=[.:])\s+", c["summary"])[0][:110]  # outside the f-string: Python 3.11
+                    out.append(f"• If {esc(_case_name(c['name']))}{esc(lk)}: {esc(first)}")
                 continue
             move = "  ".join(x for x in ((f"↑ {ups}" if ups else ""), (f"↓ {dns}" if dns else "")) if x)
             out.append(f"• If {esc(_case_name(c['name']))}{esc(lk)}: {esc(move)}")
