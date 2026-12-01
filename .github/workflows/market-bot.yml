@@ -47,6 +47,11 @@ on:
         required: false
         default: ""
         type: string
+      preview:
+        description: "Preview: send the Telegram message to you only; don't touch the website, live desk or data"
+        required: false
+        default: false
+        type: boolean
       model:
         description: "Gemini model"
         required: false
@@ -94,6 +99,7 @@ jobs:
           SEND_AT:             ${{ inputs.send_at }}
           GITHUB_TOKEN:        ${{ secrets.GITHUB_TOKEN }}
           AUDIENCE:            ${{ inputs.audience || 'everyone' }}
+          PREVIEW:             ${{ inputs.preview && 'true' || 'false' }}
           # Position sizing: the website's Settings page wins; these repo variables are the
           # fallback (default ₹20,000, 5% per-trade target, 10% daily loss limit).
           TRADING_CAPITAL:     ${{ vars.TRADING_CAPITAL }}
@@ -124,7 +130,7 @@ jobs:
       #    Only from the default branch — a test run on a feature branch must
       #    never push that branch's commits to main.
       - name: Persist data (day plan / snapshot history)
-        if: (env.RUN_TYPE == 'evening' || env.RUN_TYPE == 'premarket') && github.ref_name == github.event.repository.default_branch
+        if: (env.RUN_TYPE == 'evening' || env.RUN_TYPE == 'premarket') && github.ref_name == github.event.repository.default_branch && !inputs.preview
         run: |
           git config user.name "market-bot[actions]"
           git config user.email "actions@users.noreply.github.com"

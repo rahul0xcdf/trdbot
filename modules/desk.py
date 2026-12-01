@@ -270,6 +270,9 @@ def cue_moves() -> dict:
 
 
 def publish(payload: dict) -> bool:
+    if os.environ.get("PREVIEW", "").strip().lower() == "true":
+        print(f"[SKIP] desk publish {payload.get('kind')}: preview run — website not updated")
+        return False
     url = (os.environ.get("WEB_INGEST_URL") or "").strip()
     token = (os.environ.get("WEB_INGEST_TOKEN") or "").strip()
     body = json.dumps(clean(payload), ensure_ascii=False, separators=(",", ":"))

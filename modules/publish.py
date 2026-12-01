@@ -318,6 +318,9 @@ def send(payload: dict) -> bool:
 
 def publish_report(session: str, message: str, data: dict | None) -> bool:
     """Build + send; never raises (the Telegram report has already gone out)."""
+    if os.environ.get("PREVIEW", "").strip().lower() == "true":
+        print(f"[SKIP] publish {session}: preview run — website not updated")
+        return False
     try:
         return send(build_payload(session, message, data))
     except Exception as e:

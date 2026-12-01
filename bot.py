@@ -58,7 +58,10 @@ SEND_AT = int(os.environ.get("SEND_AT", "").strip() or 0)
 DRY_RUN = os.environ.get("DRY_RUN", "").strip() == "1"
 
 # AUDIENCE=owner sends reports only to TELEGRAM_CHAT_ID (test runs).
-OWNER_ONLY = os.environ.get("AUDIENCE", "").strip().lower() == "owner"
+# PREVIEW=true: see how the Telegram messages look — owner only, and nothing else
+# changes (no website update, no live desk start, no data commit or history row).
+PREVIEW = os.environ.get("PREVIEW", "").strip().lower() == "true"
+OWNER_ONLY = PREVIEW or os.environ.get("AUDIENCE", "").strip().lower() == "owner"
 
 # ── Strategy Configs ──────────────────────────────────────────────────────────
 
@@ -248,7 +251,7 @@ def flow_evening():
     message, data = reports.build_evening()
     _send(message)
     publish.publish_report("evening", message, data)
-    if not DRY_RUN:
+    if not DRY_RUN and not PREVIEW:
         _log_snapshot(data)
 
 
@@ -366,7 +369,7 @@ def _skip_if_outside_window() -> bool:
 
 def _start_live_desk():
     """After the 8:45 report, start the Live Desk (paper trading + live analysis) for the day."""
-    if RUN_TYPE != "premarket" or DRY_RUN or os.environ.get("DESK_AUTOSTART", "").strip().lower() in ("false", "0", "no"):
+    if RUN_TYPE != "premarket" or DRY_RUN or PREVIEW or os.environ.get("DESK_AUTOSTART", "").strip().lower() in ("false", "0", "no"):
         return
     try:
         import chain
