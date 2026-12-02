@@ -92,7 +92,8 @@ def _revive(obj, keys=("t", "signal_t", "checked_t", "bar_t", "formed_t")):
 
 def send_tg(text: str):
     """The paper desk stays off Telegram unless PAPER_TELEGRAM=1 (the reports are what go there)."""
-    token, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
+    token = os.environ.get("TELEGRAM_BOT_TOKEN")
+    chat = os.environ.get("TELEGRAM_CHAT_ID", "").split(",")[0].strip()  # owner only
     if not token or not chat or os.environ.get("DRY_RUN") or os.environ.get("PAPER_TELEGRAM", "0").strip() != "1":
         print("[TG]", text.replace("\n", " | "))
         return

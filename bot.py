@@ -37,12 +37,15 @@ from modules.market_data import WATCHLIST_INDIA
 # ── Config ────────────────────────────────────────────────────────────────────
 
 TELEGRAM_BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
-TELEGRAM_CHAT_ID = os.environ["TELEGRAM_CHAT_ID"]  # owner: reports + alerts
+# TELEGRAM_CHAT_ID may hold several comma-separated IDs: the FIRST is the owner
+# (reports + alerts + slash commands), the rest are friends like the share list.
+_CHAT_IDS = [c.strip() for c in os.environ["TELEGRAM_CHAT_ID"].split(",") if c.strip()]
+TELEGRAM_CHAT_ID = _CHAT_IDS[0]  # owner: reports + alerts
 
-# Friends who also get the three reports (comma-separated chat IDs, or a
-# channel like @mychannel). They never get skip/failure alerts.
-SHARE_CHAT_IDS = [c.strip() for c in
-                  os.environ.get("TELEGRAM_SHARE_CHAT_IDS", "").split(",") if c.strip()]
+# Friends who also get the reports (comma-separated chat IDs, or a channel
+# like @mychannel). They never get skip/failure alerts.
+SHARE_CHAT_IDS = _CHAT_IDS[1:] + [c.strip() for c in
+                                  os.environ.get("TELEGRAM_SHARE_CHAT_IDS", "").split(",") if c.strip()]
 
 RUN_TYPE = os.environ.get("RUN_TYPE", "premarket").strip()
 if RUN_TYPE == "afternoon":  # renamed; old timer hops may still send it

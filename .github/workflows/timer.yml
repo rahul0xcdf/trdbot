@@ -67,7 +67,9 @@ jobs:
 
       - name: Notify on failure
         if: failure()
+        env:
+          OWNER_CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}   # first ID = owner
         run: |
           curl -s -o /dev/null -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
-            -d chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
+            -d chat_id="${OWNER_CHAT%%,*}" \
             -d text="⚠️ Report timer failed (${{ inputs.run_type }}). The watchdog will retry within ~3 h. Check: ${{ github.server_url }}/${{ github.repository }}/actions"
