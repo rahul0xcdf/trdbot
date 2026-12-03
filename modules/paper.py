@@ -508,10 +508,18 @@ class Desk:
         # edge=True: take EVERY signal with 1 lot (measures the strategy itself) and tag
         # whether the user's account rules would have allowed it (account_fit).
         self.edge = edge
-        self.history = [t for t in (history or []) if t.get("status") == "closed"
-                        and t.get("strategy", "trend_pullback") == self.strat.id]
         # A reloaded snapshot carries display-only fields; keep just the state.
         self.st = {k: v for k, v in (state or {}).items() if k not in ("settings", "meta", "stats", "stats_all", "equity")}
+        # History = closed trades of OTHER days' books, once each. The afternoon leg is handed the
+        # website's closed trades (which include this morning's) AND today's state holding the same
+        # trades — without this, every morning trade counted twice in the stats from 12:31 on.
+        in_state = {t["id"] for t in self.st.get("trades") or []}
+        seen: dict = {}
+        for t in history or []:
+            if (t.get("status") == "closed" and t.get("strategy", "trend_pullback") == self.strat.id
+                    and t["id"] not in in_state):
+                seen[t["id"]] = t
+        self.history = list(seen.values())
 
     # ---- day / equity ----
     def ensure_day(self, now: datetime):

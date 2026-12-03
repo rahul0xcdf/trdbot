@@ -104,6 +104,22 @@ class ReplanTests(unittest.TestCase):
         self.assertEqual(r["versions"][0]["source"], "8:45 plan")
         self.assertEqual(r["versions"][0]["plans"][0]["trigger"], 26150.0)
 
+    def test_trend_from_the_open_breaks_the_opening_range(self):
+        """3 Dec 2026: NIFTY sold off from 9:15 and never formed a 15-min swing low, so the engine kept the
+        8:45 bullish plan at 10:10, 240 pts lower. The 9:15–9:45 range giving way is the first break."""
+        day = path_day([("09:15", 26000), ("09:30", 25985), ("09:45", 25950), ("10:30", 25800),
+                        ("11:30", 25720), ("15:10", 25700)], noise=2)
+        m = {"bull": {"entry": 26200.0, "stop": 26150.0, "t1": 26300.0, "t2": 26350.0}}
+        r = replan.run(day, sl_buf=30, levels=LEVELS, morning=m)
+        first = r["events"][0]
+        self.assertEqual((first["dir"], first["or"]), ("down", True))
+        self.assertLessEqual(first["t"].hour * 60 + first["t"].minute, 10 * 60 + 15)
+        v = next(v for v in r["versions"] if v["source"] != "8:45 plan")
+        self.assertEqual(v["side"], "bear", "the bullish 8:45 plan must be replaced")
+        self.assertIn("opening-range low", v["note"])
+        old = replan.run(day, sl_buf=30, levels=LEVELS, morning=m, params={"or_seed": False})
+        self.assertFalse([e for e in old["events"] if e["t"] <= first["t"]], "the old engine was blind here")
+
     def test_public_is_json_safe(self):
         import json
         from modules.publish import clean

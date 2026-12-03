@@ -38,7 +38,12 @@ export interface Store {
 
 /** Split a desk payload into what is stored as "latest" and the trades to upsert. */
 export function splitDesk(p: DeskPayload): { latest: DeskPayload; trades: PaperTrade[] } {
-  const trades = [...(p.history ?? []), ...(p.trades ?? [])];
+  // One row per trade id: Postgres rejects an upsert that touches the same id twice ("ON CONFLICT
+  // DO UPDATE command cannot affect row a second time" → HTTP 500 on the afternoon leg's first
+  // publish, whose history repeated the morning's trades). Today's copy is the fresher one.
+  const byId = new Map<string, PaperTrade>();
+  for (const t of [...(p.history ?? []), ...(p.trades ?? [])]) byId.set(t.id, t);
+  const trades = [...byId.values()];
   const latest = { ...p, received_at: new Date().toISOString() };
   delete latest.history;
   delete latest.trades;

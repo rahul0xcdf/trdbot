@@ -20,10 +20,18 @@ Three NIFTY 50 / BANK NIFTY trading reports a day, Mon–Fri (modules/reports.py
                  message to the owner only). It also refreshes after every
                  premarket / midday / evening report.
 
-Telegram gets exactly four things: the 8:45 report, the stocks message, the
-11:45 report and the 6 PM report. The paper desk (live.py) is website-only.
+Telegram gets: the 8:45 report (+ one chart image per index), the stocks
+message, the opening check (live.py, 10:00–11:30, only on a structure break),
+the 11:45 report and the 6 PM report. The paper desk (live.py) is website-only.
     listen     → manual only — answers Telegram slash commands
                  (long-polls getUpdates for LISTEN_MINUTES minutes)
+    charts     → manual only — chart images to the owner: NIFTY + BANK NIFTY
+                 (the plan / live setup for the time it is) and a daily chart
+                 per stock in CHART_SYMBOLS ("BEML:2753/3005, OBEROIRLTY:2347");
+                 CHART_NOTE, if set, is sent first as a text message
+
+The 8:45 report is followed by one chart image per index (structure lines,
+Fibonacci, both scenarios — modules/chart_image.py).
 
 Modules do the real work; this file just wires them together.
 """
@@ -172,9 +180,33 @@ def _strategy(nse: dict | None = None) -> dict:
     return STRATEGIES.get(name, STRATEGIES["nifty_intraday"])
 
 
+def _recipients(share: bool) -> list[str]:
+    return list(dict.fromkeys([TELEGRAM_CHAT_ID] + (SHARE_CHAT_IDS if share and not OWNER_ONLY else [])))
+
+
+def _send_photos(charts: list, share: bool = True):
+    """Chart images (png, caption) to the same chats as the text. Never raises."""
+    if not charts:
+        return
+    if DRY_RUN:
+        from pathlib import Path
+        out = Path("data/web/charts")
+        out.mkdir(parents=True, exist_ok=True)
+        for i, (png, cap) in enumerate(charts, 1):
+            (out / f"{RUN_TYPE}_{i}.png").write_bytes(png)
+            print(f"----- DRY RUN chart {i}: data/web/charts/{RUN_TYPE}_{i}.png -----\n{cap}")
+        return
+    for png, cap in charts:
+        for chat_id in _recipients(share):
+            try:
+                telegram.send_photo(png, cap, TELEGRAM_BOT_TOKEN, chat_id)
+            except Exception as e:
+                print(f"[WARN] chart not sent: {e}")
+
+
 def _send(message: str, share: bool = True):
     """Send to the owner, and to every shared chat unless share=False."""
-    recipients = [TELEGRAM_CHAT_ID] + (SHARE_CHAT_IDS if share and not OWNER_ONLY else [])
+    recipients = _recipients(share)
     if share and SEND_AT:
         import time
         early = SEND_AT - time.time()
@@ -223,6 +255,7 @@ def flow_premarket():
     """8:45 AM — pre-market trade plan (+ the monthly calendar on the website on day 1)."""
     message, data = reports.build_premarket()
     _send(message)
+    _send_photos(data.get("charts") or [])
     publish.publish_report("premarket", message, data)
     try:
         if _first_trading_day_of_month():
@@ -280,6 +313,20 @@ def _refresh_stocks():
         print(f"[WARN] stock radar skipped: {e}")
 
 
+def flow_charts():
+    """Manual: chart images now (owner only) — see the module docstring."""
+    import html
+    from datetime import datetime
+    from modules.telegram import IST
+    note = os.environ.get("CHART_NOTE", "").strip()
+    if note:
+        _send(html.escape(note.replace("\\n", "\n"), quote=False), share=False)
+    charts = reports.chart_pack(datetime.now(IST), os.environ.get("CHART_SYMBOLS", ""))
+    if not charts:
+        _send("⚠️ Charts: no data came back (market data feed down?). Try again in a few minutes.", share=False)
+    _send_photos(charts, share=False)
+
+
 def flow_listen():
     """Interactive slash-command listener — long-polls Telegram getUpdates."""
     minutes = float(os.environ.get("LISTEN_MINUTES", "").strip() or 15)
@@ -302,6 +349,7 @@ FLOWS = {
     "monthly": flow_monthly,
     "stocks": flow_stocks,
     "listen": flow_listen,
+    "charts": flow_charts,
 }
 
 

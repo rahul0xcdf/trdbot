@@ -12,8 +12,11 @@ and keeps the website's Desk / Order flow / Paper pages current.
                website chart (starts from the 8:45 plan, fetched from the site)
   every 30 min events + headlines, FII/DII cash
   publish      the desk payload to the website (≤ every 2 min, and at once on
-               an entry / exit). Website only — nothing goes to Telegram (set
+               an entry / exit). The paper desk stays off Telegram (set
                PAPER_TELEGRAM=1 to get entry / exit alerts there)
+  10:00–11:30  the opening check (modules/opening_check.py): ONE Telegram
+               report on the first 15-min break of structure — same chats as
+               the 8:45 / 11:45 reports (OPENING_CHECK=0 turns it off)
 
 Runs on GitHub Actions ("Live Desk" workflow, two legs because a job is capped
 at 6 hours) or locally:
@@ -39,13 +42,14 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from modules import (desk, event_impact, indicators, levels as lv, market_data as md, nse_data, options as opt,
-                     orderflow as of, paper, replan, structure)
+from modules import (desk, event_impact, indicators, levels as lv, market_data as md, nse_data, opening_check,
+                     options as opt, orderflow as of, paper, replan, structure)
 from modules.publish import clean
 
 IST = ZoneInfo("Asia/Kolkata")
 STATE = Path("data/paper/state.json")
 JOURNAL = Path("data/paper/journal.json")
+OPENING_SENT = Path("data/paper/opening_check.json")   # {"date": "YYYY-MM-DD"} once today's check went out
 YF = {"NIFTY": ("^NSEI", "NIFTYBEES.NS"), "BANKNIFTY": ("^NSEBANK", "BANKBEES.NS")}
 BOARD = {"NIFTY": "NIFTY 50", "BANKNIFTY": "NIFTY BANK"}
 CYCLE_S = 60
@@ -124,6 +128,11 @@ class Runner:
         self.morning: dict = {}    # today's 8:45 plan per index (the re-plan's starting point)
         self.atr_d: dict = {}      # daily ATR (14) up to yesterday, per index
         self.prev_d: dict = {}     # yesterday's official high / low / close, per index
+        self.opening_sent = None   # the date the opening check went out (one a day)
+        try:
+            self.opening_sent = date.fromisoformat(json.loads(OPENING_SENT.read_text())["date"])
+        except Exception:
+            pass
 
     # ---- helpers ----
     def due(self, name: str, every_s: float) -> bool:
@@ -329,10 +338,35 @@ class Runner:
                         "prev_d": self.prev_d.get(key), "replan": rp}
         return out
 
+    def opening(self, now: datetime, m: dict):
+        """The opening check: one report on the first 15-min structure break, 10:00–11:30."""
+        if not opening_check.enabled() or self.opening_sent == now.date() or not opening_check.due(now) \
+                or now.date() in self.holidays:
+            return
+        inputs = {k: {"day": (mk.get("ctx") or {}).get("day"), "replan": mk.get("replan"),
+                      "morning": mk.get("morning"), "prev": mk.get("prev_d") or (mk.get("ctx") or {}).get("prev")}
+                  for k, mk in m.items() if mk.get("ctx")}
+        msg = opening_check.build(now, inputs)
+        if not msg:
+            return
+        self.opening_sent = now.date()
+        try:
+            OPENING_SENT.parent.mkdir(parents=True, exist_ok=True)
+            OPENING_SENT.write_text(json.dumps({"date": now.date().isoformat()}))
+        except Exception as e:
+            self.err("opening flag", e)
+        opening_check.send(msg)
+        print(f"[OK] opening check sent at {now:%H:%M}")
+
     def run_cycle(self, now: datetime, live: bool) -> list[str]:
         open_keys = {t["key"] for d in self.desk.desks.values() if (t := d.open_trade())} if self.desk else set()
         self.refresh(now, open_keys)
         m = self.markets(now)
+        if live:
+            try:
+                self.opening(now, m)
+            except Exception as e:
+                self.err("opening check", e)
         notes = []
         if live:
             blk = event_impact.blackout(now, (self.events or {}).get("today", []))
@@ -376,15 +410,18 @@ class Runner:
             }
         snap = self.desk.snapshot()
         snap["updated_at"] = now
+        today = [t for d in self.desk.desks.values() for t in d.st.get("trades", [])]
+        today_ids = {t["id"] for t in today}
         payload = {
             "kind": "desk", "schema": 1, "generated_at": now, "mode": mode,
             "market_status": self.board.get("_status"), "trade_date": self.board.get("_date"),
             "indices": idx, "participants": self.parts, "cash": self.cash, "vix": self.vix, "cues": self.cues,
             "events": self.events, "paper": snap,
             # Today's trades every time; the full closed-trade history once per run
-            # (the website upserts both into its paper_trades table).
-            "trades": [t for d in self.desk.desks.values() for t in d.st.get("trades", [])],
-            "history": self.desk.closed_trades()[-1500:] if self.cycle <= 1 else None,
+            # (the website upserts both into its paper_trades table — each id once).
+            "trades": today,
+            "history": [t for t in self.desk.closed_trades() if t["id"] not in today_ids][-1500:]
+                       if self.cycle <= 1 else None,
             "run": {"cycle": self.cycle, "errors": self.errors[-6:], "leg": os.environ.get("DESK_LEG"),
                     "url": (f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{os.environ['GITHUB_REPOSITORY']}"
                             f"/actions/runs/{os.environ['GITHUB_RUN_ID']}") if os.environ.get("GITHUB_RUN_ID") else None},

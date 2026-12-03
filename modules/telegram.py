@@ -394,6 +394,22 @@ def _chunks(message: str) -> list[str]:
     return chunks
 
 
+def send_photo(png: bytes, caption: str, token: str, chat_id: str) -> bool:
+    """Send one PNG with an HTML caption (Telegram caption limit: 1,024 characters)."""
+    url = f"https://api.telegram.org/bot{token}/sendPhoto"
+    try:
+        r = requests.post(url, data={"chat_id": chat_id, "caption": (caption or "")[:1024], "parse_mode": "HTML"},
+                          files={"photo": ("chart.png", png, "image/png")}, timeout=30)
+        if r.status_code != 200:
+            print(f"[ERROR] send_photo: {r.text[:300]}")
+            return False
+        print("[OK] send_photo: chart sent")
+        return True
+    except Exception as e:
+        print(f"[ERROR] send_photo: {e}")
+        return False
+
+
 def send_telegram(message: str, token: str, chat_id: str):
     """Send a message to Telegram, auto-splitting past the 4096-char limit."""
     url = f"https://api.telegram.org/bot{token}/sendMessage"

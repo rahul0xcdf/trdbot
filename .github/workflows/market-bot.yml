@@ -25,6 +25,7 @@ on:
           - evening
           - monthly
           - stocks      # website Stocks page only (also refreshed after each report)
+          - charts      # chart images to you now: NIFTY / BANK NIFTY + the stocks below
           - afternoon   # old name for midday (kept for queued timer hops)
       audience:
         description: "Who gets it (owner = only you — use for test runs)"
@@ -44,6 +45,16 @@ on:
           - chain
       send_at:
         description: "Chain only: exact send time (epoch seconds)"
+        required: false
+        default: ""
+        type: string
+      symbols:
+        description: "charts only: stocks to chart, optional levels — e.g. BEML:2753/3005, OBEROIRLTY:2347"
+        required: false
+        default: ""
+        type: string
+      note:
+        description: "charts only: a text message sent before the charts (\\n = new line)"
         required: false
         default: ""
         type: string
@@ -94,6 +105,8 @@ jobs:
           SEND_AT:             ${{ inputs.send_at }}
           GITHUB_TOKEN:        ${{ secrets.GITHUB_TOKEN }}
           AUDIENCE:            ${{ inputs.audience || 'everyone' }}
+          CHART_SYMBOLS:       ${{ inputs.symbols }}
+          CHART_NOTE:          ${{ inputs.note }}
           # Position sizing: the website's Settings page wins; these repo variables are the
           # fallback (default ₹20,000, 5% per-trade target, 10% daily loss limit).
           TRADING_CAPITAL:     ${{ vars.TRADING_CAPITAL }}

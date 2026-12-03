@@ -11,7 +11,7 @@ Everything numeric is decided HERE, by fixed rules, never by the AI:
   * stop-loss = just beyond the level that should hold (ATR-based buffer);
   * targets = the next real levels (prior-day H/L/C, VWAP, value area,
     pivots, swing points, option-OI walls); no level → measured R-multiples;
-  * a setup whose first target pays less than 1.5× the risk is NO TRADE;
+  * a setup whose first target pays less than 2× the risk (1:2) is NO TRADE;
   * capital and risk come from the website's Settings page (default ₹20,000,
     5% per-trade target, 10% daily loss limit). Size so a stop-out loses ≤ the
     per-trade target; if even one lot is above it, the smallest trade (1 lot,
@@ -30,7 +30,11 @@ import pandas as pd
 
 from modules import indicators, levels as lv, options as opt
 
-MIN_RR = 1.5
+# 1:2 minimum (Rahul's rule, 3 Dec 2026). 58-session replay vs 1:1.5: NIFTY +27.6R → +18.2R, BANK NIFTY
+# +19.2R → +22.3R — about the same rupees (≈ ₹67k vs ₹67k, 1 lot) on 48 trades instead of 64, with a
+# smaller max drawdown (BANK NIFTY ₹7.0k → ₹3.0k). Forcing T2 ≥ 3R, or fixed 2R / 3R targets, was worse.
+MIN_RR = 2.0
+T2_MIN_R = None      # second target at least this many R from the entry (None = the next level)
 NO_NEW_TRADES_AFTER = (14, 45)
 SQUARE_OFF_BY = "3:15 PM"
 
@@ -172,7 +176,15 @@ def _daily_tech(daily: pd.DataFrame) -> dict:
         ema_words, ema_score = "below 20 & 50 EMA (bearish alignment)", -1
     else:
         ema_words, ema_score = "between / tangled with the 20 & 50 EMA (no clean trend)", 0
+    diffs = close.diff().iloc[::-1].dropna()
+    streak = 0
+    for v in diffs:  # consecutive closes in the latest session's direction (+ up days, − down days)
+        if v == 0 or (streak and (v > 0) != (streak > 0)):
+            break
+        streak += 1 if v > 0 else -1
+    run_from = float(close.iloc[-1 - abs(streak)]) if abs(streak) < len(close) else price
     return {
+        "streak": streak, "streak_pct": _r((price / run_from - 1) * 100) if streak else 0.0,
         "ema20": _r(e20), "ema50": _r(e50), "ema_words": ema_words, "ema_score": ema_score,
         "rsi": _r(indicators.rsi(close).iloc[-1], 1),
         "atr": _r(indicators.atr(daily).iloc[-1]),
@@ -338,8 +350,12 @@ def _fmt(x) -> str:
 
 
 def _side(side: str, ref: float, zones: list[dict], atr: float, min_gap: float,
-          sl_buf: float, max_reach: float) -> dict:
-    """One directional breakout-retest scenario from sorted zones."""
+          sl_buf: float, max_reach: float, tgt_reach: float | None = None) -> dict:
+    """One directional breakout-retest scenario from sorted zones.
+    tgt_reach: the furthest a target may sit from the entry. A level further out
+    (e.g. a far-OTM call-OI wall) is not a target for a day trade: on 3 Dec 2026
+    the 27,000 call wall became NIFTY's T1 from a 25,993 entry — 1,000 pts, ~3
+    days' range — which faked an 18R setup. Beyond it → measured 2R / 3R."""
     up = side == "bull"
     seq = ([z for z in zones if z["price"] >= ref + min_gap] if up
            else sorted([z for z in zones if z["price"] <= ref - min_gap], key=lambda z: -z["price"]))
@@ -360,7 +376,7 @@ def _side(side: str, ref: float, zones: list[dict], atr: float, min_gap: float,
         entry = trig["price"]
         stop = entry - sgn * sl_buf
         risk = abs(entry - stop)
-        nxt = seq[i + 1:]
+        nxt = [z for z in seq[i + 1:] if tgt_reach is None or abs(z["price"] - entry) <= tgt_reach]
         if nxt:
             t1 = nxt[0]["price"]
             t2 = nxt[1]["price"] if len(nxt) > 1 else t1 + sgn * risk
@@ -368,6 +384,8 @@ def _side(side: str, ref: float, zones: list[dict], atr: float, min_gap: float,
         else:
             t1, t2 = entry + sgn * 2 * risk, entry + sgn * 3 * risk
             tgt_note = "no level beyond — measured 2R / 3R targets"
+        if T2_MIN_R and abs(t2 - entry) < T2_MIN_R * risk:
+            t2 = entry + sgn * T2_MIN_R * risk
         rr1 = abs(t1 - entry) / risk
         cand = {"trigger_zone": trig, "entry": _r(entry), "stop": _r(stop), "t1": _r(t1), "t2": _r(t2),
                 "risk_pts": _r(risk), "rr1": round(rr1, 2), "rr2": round(abs(t2 - entry) / risk, 2),
@@ -384,7 +402,7 @@ def _side(side: str, ref: float, zones: list[dict], atr: float, min_gap: float,
     best.update({"side": side, "valid": best["rr1"] >= MIN_RR, "rr_ok": best["rr1"] >= MIN_RR})
     if not best["rr_ok"]:
         best["reason"] = (f"next level is only {abs(best['t1'] - best['entry']):,.0f} pts away → "
-                          f"R:R 1:{best['rr1']} is below 1:{MIN_RR}")
+                          f"R:R 1:{best['rr1']} is below 1:{MIN_RR:g}")
     return best
 
 
@@ -434,8 +452,9 @@ def build_scenarios(ref: float, named: list[tuple[str, float]], atr: float,
     min_gap = max(ref * (0.001 if intraday else 0.0015), atr * (0.05 if intraday else 0.08))
     sl_buf = max(atr * (0.12 if intraday else 0.15), ref * 0.001)
     reach = atr * (0.6 if intraday else 0.8)
-    bull = _side("bull", ref, zones, atr, min_gap, sl_buf, reach)
-    bear = _side("bear", ref, zones, atr, min_gap, sl_buf, reach)
+    tgt_reach = atr * (0.8 if intraday else 1.0)
+    bull = _side("bull", ref, zones, atr, min_gap, sl_buf, reach, tgt_reach)
+    bear = _side("bear", ref, zones, atr, min_gap, sl_buf, reach, tgt_reach)
     bull.update(_texts(bull, opening_range=not intraday))
     bear.update(_texts(bear, opening_range=not intraday))
     lo = bear.get("entry")
@@ -611,7 +630,33 @@ def premarket_plan(snap: dict, gift_pct: float | None, now: datetime, acct: dict
                  f"LARGE gap-{'up' if gap > 0 else 'down'} likely — gap-fade traps are common; "
                  "wait 15–30 min before any entry")
     return {"ok": True, "expected_open": _r(exp_open), "gap_pct": gap, "gap_words": gap_words,
-            "scenarios": sc, "bias": bias, "atr": atr}
+            "scenarios": sc, "bias": bias, "atr": atr, "context": open_context(snap, exp_open, gap)}
+
+
+def open_context(snap: dict, exp_open: float, gap: float | None) -> list[str]:
+    """
+    Facts about the open, in words — context, NOT a direction call. Tested on
+    NIFTY / BANK NIFTY daily data 2022–2026 (~1,200 sessions): gap direction,
+    the daily 20/50 EMA trend, where yesterday closed in its range and the last
+    2 days' move each called the move AFTER the open only 45–53% of the time
+    (a coin flip), and shorting a gap-up once it fills was 50–54%. So these
+    lines tell the trader what the open is walking into; the first 15-min
+    break after 9:45 decides the side.
+    """
+    t, prev = snap.get("tech") or {}, snap.get("prev") or {}
+    out = []
+    st = t.get("streak") or 0
+    if abs(st) >= 2:
+        out.append(f"{abs(st)} {'up' if st > 0 else 'down'} days in a row ({t.get('streak_pct', 0):+.1f}%)")
+    pdh, pdl = prev.get("high"), prev.get("low")
+    if gap is not None and abs(gap) >= 0.2 and pdh and pdl:
+        if gap > 0:
+            out.append(f"gap-up opens above yesterday's high {pdh:,.0f} — it must hold there" if exp_open > pdh else
+                       f"gap-up opens under yesterday's high {pdh:,.0f} — first resistance")
+        else:
+            out.append(f"gap-down opens below yesterday's low {pdl:,.0f} — it must stay under" if exp_open < pdl else
+                       f"gap-down opens above yesterday's low {pdl:,.0f} — first support")
+    return out
 
 
 # ── Midday: what happened to the morning plan, and what next ──────────────────
@@ -903,7 +948,7 @@ def decide(plans: dict, biases: dict, vix: float | None, phase: str, actions: di
         reason = (f"the {INDICES[k0]['label']} {'bullish' if side0 == 'bull' else 'bearish'} setup is valid, "
                   f"but {why0 or 'one lot does not fit your money rules'}")
     elif not ranked:
-        reason = ("no setup passes every check: a bias-aligned level to trigger on, a first target ≥ 1.5× the "
+        reason = (f"no setup passes every check: a bias-aligned level to trigger on, a first target ≥ {MIN_RR:g}× the "
                   "risk, and a liquid option")
     if best and ((best[3].get("option") or {}).get("size") or {}).get("min_lot"):
         size_note = (f"{INDICES[best[1]]['label']}: " +

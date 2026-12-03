@@ -3,6 +3,8 @@ name: Live Desk
 # Paper-trades NIFTY / BANK NIFTY options on the live market with 9 strategies
 # side by side and keeps the website's Desk / Order flow / Paper / Report pages
 # current (live.py). Started by the 8:45 AM pre-market report every trading day.
+# Leg 1 also sends the opening check to Telegram (first 15-min structure break,
+# 10:00–11:30; repo variable OPENING_CHECK=0 turns it off).
 #
 # A GitHub job can run at most 6 hours, so the day is split in two legs:
 #   leg 1  ~8:47 → 12:30  (publishes the pre-open read, trades from 9:15, books leg 2 at 12:20)
@@ -49,6 +51,9 @@ jobs:
           DESK_LEG: ${{ inputs.leg }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID:   ${{ secrets.TELEGRAM_CHAT_ID }}
+          # the 10:00–11:30 opening check goes to the same chats as the reports
+          TELEGRAM_SHARE_CHAT_IDS: ${{ secrets.TELEGRAM_SHARE_CHAT_IDS }}
+          OPENING_CHECK:      ${{ vars.OPENING_CHECK }}
           WEB_INGEST_URL:     ${{ secrets.WEB_INGEST_URL }}
           WEB_INGEST_TOKEN:   ${{ secrets.WEB_INGEST_TOKEN }}
           GITHUB_TOKEN:       ${{ secrets.GITHUB_TOKEN }}

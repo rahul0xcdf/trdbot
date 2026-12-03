@@ -38,6 +38,14 @@ class FakeWorld:
         d, i, p = self.data[yf_sym]
         return {"daily": d, "intra": i, "proxy": p}
 
+    def bars(self, sym, period, interval):
+        """market_data.get_bars: 30-min candles for the chart images, built from the synthetic 5-min data."""
+        if sym not in self.data or interval != "30m":
+            return None
+        i = self.data[sym][1]
+        from modules import levels as lv
+        return __import__("pandas").concat([lv.resample(day, 30) for day in lv.sessions(i).values()])
+
     def chain(self, sym, expiry=None, expiries=None):
         step = 50 if sym == "NIFTY" else 100
         exp = expiry or (date(2026, 12, 1) if sym == "NIFTY" else date(2026, 12, 29))
@@ -81,6 +89,7 @@ class FakeWorld:
                 "gainers": [{"symbol": "HDFCBANK", "change_pct": 3.4}], "losers": [{"symbol": "TATASTEEL", "change_pct": -2.0}]}),
             mock.patch.object(nse_data, "get_next_expiries", return_value=["01-Dec-2026"]),
             mock.patch.object(market_data, "get_index_bundle", side_effect=self.bundle),
+            mock.patch.object(market_data, "get_bars", side_effect=self.bars),
             mock.patch.object(market_data, "get_global_cues", return_value=cues),
             mock.patch.object(news, "fetch_indian_news", return_value=[
                 {"title": "Banks lead rebound after Monday's sell-off", "source": "Test", "published": None}]),
@@ -138,11 +147,21 @@ class ReportTests(unittest.TestCase):
     def test_premarket(self):
         now = IST.localize(datetime(2026, 11, 25, 8, 45))
         msg, data = render(reports.build_premarket, "pre", now)
-        for s in ("Pre-market", "Mood:", "GIFT Nifty", "VIX", "FII", "Prev close", "Bias", "Buy above",
-                  "Sell below", "Resistance", "Support", "Why", "Today", "Entry", "Stop", "Target", "Qty", "lot"):
+        for s in ("Pre-market", "GIFT Nifty", "VIX", "FII", "Prev close", "Prev high", "Prev low", "Up above",
+                  "Down below", "What the open walks into", "not a call", "Scenarios after 9:45", "Trigger", "Stop",
+                  "Target", "R:R", "Option", "Before any entry", "Miss one → no trade"):
             self.assertIn(s, msg)
-        self.assertRegex(msg, r"(✅ <b>Today: BUY|⛔ <b>Today: NO TRADE)")
+        # a map of both sides to check on the chart — never a one-sided buy signal
+        self.assertNotIn("BUY", msg)
+        self.assertNotIn("Mood:", msg)
+        self.assertRegex(msg, r"<pre>NIFTY +Up +Down")
         self.assertTrue(reports.PLAN_PATH.exists(), "day plan saved for the midday report")
+        # one chart image per index follows the text
+        self.assertEqual(len(data["charts"]), 2)
+        for png, cap in data["charts"]:
+            self.assertTrue(png.startswith(b"\x89PNG"))
+            self.assertLessEqual(len(cap), 1024)
+            self.assertIn("plan for Wed 25 Nov", cap)
         # the website still gets the full plan
         self.assertIn("bull", data["web"]["plans"]["NIFTY"]["scenarios"])
         assert_telegram_safe(self, msg)
@@ -156,7 +175,9 @@ class ReportTests(unittest.TestCase):
         for s in ("Midday", "Now", "Day", "VWAP", "Trend", "High", "Low", "Morning plan",
                   "Structure since the open", "👉"):
             self.assertIn(s, msg)
-        self.assertRegex(msg, r"(HOLD|BOOK PROFIT|TRAIL|EXIT|WAIT|BUY (CE|PE)|NO TRADE|(LONG|SHORT) SINCE)")
+        self.assertRegex(msg, r"(HOLD|BOOK PROFIT|TRAIL|EXIT|WAIT|(CE|PE) (SETUP|setup)|NO TRADE|(LONG|SHORT) SINCE)")
+        self.assertNotIn("BUY CE", msg)
+        self.assertNotIn("BUY PE", msg)
         assert_telegram_safe(self, msg)
         assert_short(self, msg)
 
@@ -164,9 +185,9 @@ class ReportTests(unittest.TestCase):
         now = IST.localize(datetime(2026, 11, 25, 18, 0))
         msg, _ = render(reports.build_evening, "eod", now)
         for s in ("Day wrap", "Close", "Change", "High", "Low", "FII", "What happened", "Structure today",
-                  "Tomorrow", "Buy above", "Sell below", "Resistance", "Support", "Expiry"):
+                  "Tomorrow", "Lean", "Up above", "Down below", "Resistance", "Support", "Expiry"):
             self.assertIn(s, msg)
-        self.assertRegex(msg, r"(Plan: BUY (NIFTY|BANKNIFTY) (CE|PE)|No trade planned)")
+        self.assertRegex(msg, r"(Watch tomorrow:</b> (NIFTY|BANKNIFTY) up only above|No trade planned)")
         assert_telegram_safe(self, msg)
         assert_short(self, msg)
 

@@ -256,7 +256,7 @@ export function PriceChart({
     );
     [...live.trades, ...(live.open_trade ? [live.open_trade] : [])].forEach((t) => {
       const up = t.side === "bull";
-      mk.push({ time: snap(t.fill_t), position: up ? "belowBar" : "aboveBar", shape: "circle", color: "#efefeb", text: `BUY ${up ? "CE" : "PE"}` });
+      mk.push({ time: snap(t.fill_t), position: up ? "belowBar" : "aboveBar", shape: "circle", color: "#efefeb", text: `${up ? "CE" : "PE"} entry` });
       if (t.exit_t)
         mk.push({
           time: snap(t.exit_t),
@@ -326,7 +326,7 @@ export function PriceChart({
           <Legend color="#e0a95b">{replanned ? "Trigger (retest of the broken level)" : "Trigger (15-min close + retest)"}</Legend>
           <Legend color="#e58c7a">Stop</Legend>
           <Legend color="#9cc29a">Targets</Legend>
-          {replanned ? <Legend color="#e0a95b" dash>No room (R:R &lt; 1.5) — no trade</Legend> : null}
+          {replanned ? <Legend color="#e0a95b" dash>No room (R:R &lt; 1:2) — no trade</Legend> : null}
           {replanned ? <span>▲▼ BOS / CHoCH on 15-min closes · faded = earlier plans</span> : null}
           {levels.some((l) => l.role === "zone") ? <Legend color="#8b8b88" dash>Other engine levels</Legend> : null}
           <span className="ml-auto"><Tag kind="engine">{replanned ? "live re-plan" : "plan levels"}</Tag></span>

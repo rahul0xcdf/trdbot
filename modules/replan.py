@@ -15,7 +15,7 @@ re-plans on every structure change:
   CHoCH         change of character: a close beyond the last swing low (high)
                 AGAINST the trend → the old plan is cancelled, an open trade is
                 exited at that close, and a plan in the new direction is drawn
-  the plan      BUY CE (PE) only on a RETEST of the broken level that holds
+  the plan      a CE (PE) setup only on a RETEST of the broken level that holds
                 (a 5-min candle comes back to it and closes beyond it again).
                 Stop = the planner's buffer beyond the level (or the retest
                 candle's extreme if that is further). T1 = the next real level
@@ -50,10 +50,12 @@ from modules import levels as lv
 # Most of the edge is the day's first clean 15-min break + retest; later BOS / CHoCH
 # re-plans were roughly break-even — their job is getting out when the day turns
 # (exit on CHoCH added ≈ +1R per index and cut BANK NIFTY's drawdown).
+# or_seed (added 3 Dec 2026, same 58 completed sessions): NIFTY +24.5R → +27.6R, win 54% → 57%,
+# max drawdown ₹7.6k → ₹5.6k; BANK NIFTY +15.8R → +19.2R, win 54% → 56%; both halves better on both.
 DEFAULTS = {
     "tf": 15,               # structure timeframe (minutes): 5 or 15
     "k": 1,                 # swing strength (candles each side)
-    "min_rr": 1.5,          # first target must pay ≥ this × the risk
+    "min_rr": 2.0,          # first target must pay ≥ this × the risk (1:2 — see planner.MIN_RR)
     "max_flips": 2,         # changes of character before standing aside (None = never)
     "entry_from": (9, 45),  # first entry candle close
     "entry_until": (14, 45),
@@ -66,6 +68,9 @@ DEFAULTS = {
     "exit_on_choch": True,  # close an open trade on a change of character against it
     "be_at_r": None,        # move the stop to entry once the trade is this many R in profit
     "t1_cap_r": None,       # T1 no further than this many R (None = the next real level)
+    "t2_min_r": None,       # T2 at least this many R from the entry (None = the level after T1)
+    "fixed_rr": None,       # (2, 3) = T1 / T2 at exactly 2R / 3R from the fill, levels ignored
+    "or_seed": True,        # the 9:15–9:45 range counts as structure (structure_walk or_until)
 }
 
 
@@ -83,13 +88,20 @@ def _fmt(x) -> str:
 
 # ── Structure on closed candles ───────────────────────────────────────────────
 
-def structure_walk(sb: pd.DataFrame, k: int, tol: float = 0.0) -> list[dict]:
+def structure_walk(sb: pd.DataFrame, k: int, tol: float = 0.0, or_until=None) -> list[dict]:
     """
     Walk structure candles in order and return, for each candle j, the swings
     confirmed AT its close and any break on its close:
       [{"j", "t_close", "swings": [...], "events": [...], "trend"}]
     A swing at i is confirmed at j = i + k (left side may be shorter at the
     open). A break needs a CLOSE beyond the swing by more than `tol`.
+
+    or_until (a timestamp, e.g. 9:45): when the candle closing at that time is
+    done, the opening range's high / low become the reference high / low if no
+    confirmed swing is further out. A day that trends straight from the open
+    never forms a swing on the trending side (3 Dec 2026: NIFTY fell 240 pts
+    from 9:15 to 10:10 with no 15-min swing low, so the engine kept the 8:45
+    bullish plan); its first real break is the opening range giving way.
     """
     n = len(sb)
     if not n:
@@ -113,6 +125,12 @@ def structure_walk(sb: pd.DataFrame, k: int, tol: float = 0.0) -> list[dict]:
                 s = {"kind": "L", "price": _r(lo[i]), "t": sb.index[i], "i": i, "broken": False}
                 swings.append(s)
                 ref["L"] = s
+        if or_until is not None and sb.index[j] + step == or_until:
+            ih, il = int(hi[:j + 1].argmax()), int(lo[:j + 1].argmin())
+            if ref["H"] is None or ref["H"]["broken"] or ref["H"]["price"] < hi[ih]:
+                ref["H"] = {"kind": "H", "price": _r(hi[ih]), "t": sb.index[ih], "i": j, "broken": False, "or": True}
+            if ref["L"] is None or ref["L"]["broken"] or ref["L"]["price"] > lo[il]:
+                ref["L"] = {"kind": "L", "price": _r(lo[il]), "t": sb.index[il], "i": j, "broken": False, "or": True}
         events = []
         brk = []
         h, l_ = ref["H"], ref["L"]
@@ -128,7 +146,7 @@ def structure_walk(sb: pd.DataFrame, k: int, tol: float = 0.0) -> list[dict]:
             kind = "CHoCH" if trend == -sgn else "BOS" if trend == sgn else "break"
             other = ref["L"] if d == "up" else ref["H"]
             events.append({"kind": kind, "dir": d, "level": s["price"], "swing_t": s["t"],
-                           "protect": other["price"] if other else None})
+                           "protect": other["price"] if other else None, "or": bool(s.get("or"))})
             trend = sgn
         out.append({"j": j, "t_close": sb.index[j] + step, "swings": swings, "events": events, "trend": trend,
                     "last_high": ref["H"]["price"] if ref["H"] else None,
@@ -139,10 +157,25 @@ def structure_walk(sb: pd.DataFrame, k: int, tol: float = 0.0) -> list[dict]:
 # ── Targets ───────────────────────────────────────────────────────────────────
 
 def _targets(side: str, entry: float, risk: float, named: list[tuple[str, float]], min_rr: float,
-             tol: float, reach: float | None = None) -> dict:
-    """T1 = the next level beyond entry (must pay ≥ min_rr × risk, else no room); T2 = the one after.
+             tol: float, reach: float | None = None, t2_min_r: float | None = None,
+             fixed: tuple | None = None) -> dict:
+    """T1 = the next level beyond entry (must pay ≥ min_rr × risk, else no room); T2 = the one after,
+    at least t2_min_r × risk away when set. fixed=(2, 3): T1 / T2 at exactly 2R / 3R, levels ignored.
     `reach` = the furthest price the breakout has already traded to: levels it already went through
     (including its own fresh high / low) are not targets."""
+    up = side == "bull"
+    sgn = 1 if up else -1
+    if fixed:
+        return {"t1": _r(entry + sgn * fixed[0] * risk), "t2": _r(entry + sgn * fixed[1] * risk),
+                "rr1": float(fixed[0]), "ok": True, "note": f"measured 1:{fixed[0]:g} / 1:{fixed[1]:g}"}
+    out = _level_targets(side, entry, risk, named, min_rr, tol, reach)
+    if out["ok"] and t2_min_r and out["t2"] is not None and abs(out["t2"] - entry) < t2_min_r * risk:
+        out["t2"] = _r(entry + sgn * t2_min_r * risk)
+    return out
+
+
+def _level_targets(side: str, entry: float, risk: float, named: list[tuple[str, float]], min_rr: float,
+                   tol: float, reach: float | None = None) -> dict:
     up = side == "bull"
     sgn = 1 if up else -1
     floor = entry + sgn * max(0.3 * risk, tol)
@@ -171,12 +204,12 @@ def _plan_text(p: dict) -> str:
     up = p["side"] == "bull"
     kind = "CE" if up else "PE"
     w = "above" if up else "below"
-    if p["status"] == "chop":
-        return p["note"]
+    if p["status"] in ("chop", "no room"):  # "no trade — next support … (R:R 1:1.7)" — never a setup line
+        return p.get("note") or "no trade"
     if p.get("need_break"):
-        return (f"BUY {kind} only after a 15-min close {w} {_fmt(p['trigger'])} and a retest that holds; "
+        return (f"{kind} setup only after a 15-min close {w} {_fmt(p['trigger'])} and a retest that holds; "
                 f"stop {_fmt(p['stop'])}, T1 {_fmt(p['t1'])}")
-    return (f"BUY {kind} on a retest of {_fmt(p['trigger'])} that holds (5-min close back {w} it); "
+    return (f"{kind} setup on a retest of {_fmt(p['trigger'])} that holds (5-min close back {w} it); "
             f"stop {_fmt(p['stop'])}, T1 {_fmt(p['t1'])}, T2 {_fmt(p['t2'])}. "
             f"Plan flips {'bearish' if up else 'bullish'} on a 15-min close {'below' if up else 'above'} "
             f"{_fmt(p.get('flip'))}.")
@@ -213,12 +246,13 @@ def run(day: pd.DataFrame, *, sl_buf: float, levels: list[tuple[str, float]] | N
     sb = sb[sb.index + pd.Timedelta(minutes=tf) <= day.index[-1] + pd.Timedelta(minutes=5)]  # closed only
     # fixed at the open, so earlier plans never change as the day goes on
     tol = max(0.1 * sl_buf, float(day["Open"].iloc[0]) * 0.0001)
-    walk = {w["t_close"]: w for w in structure_walk(sb, int(P["k"]), tol=0.0)}
+    t_open = day.index[0].normalize() + pd.Timedelta(hours=9, minutes=15)
+    or_end = t_open + pd.Timedelta(minutes=30)
+    walk = {w["t_close"]: w for w in structure_walk(sb, int(P["k"]), tol=0.0,
+                                                    or_until=or_end if P.get("or_seed") else None)}
     vwap = lv.vwap_series(day)
     named = [(n, p) for n, p in (levels or []) if p]
     o, h, l, c = (day[x].to_numpy(float) for x in ("Open", "High", "Low", "Close"))
-    t_open = day.index[0].normalize() + pd.Timedelta(hours=9, minutes=15)
-    or_end = t_open + pd.Timedelta(minutes=30)
 
     plans: list[dict] = []     # pending plans (morning: both sides; after a structure change: one)
     trade = None
@@ -262,7 +296,8 @@ def run(day: pd.DataFrame, *, sl_buf: float, levels: list[tuple[str, float]] | N
         seg = day.iloc[:upto + 1]
         seg = seg[seg.index >= since]
         reach = (float(seg["High"].max()) if up else float(seg["Low"].min())) if len(seg) else None
-        tg = _targets(side, trigger, sl_buf, day_levels(upto), P["min_rr"], tol, reach)
+        tg = _targets(side, trigger, sl_buf, day_levels(upto), P["min_rr"], tol, reach,
+                      t2_min_r=P.get("t2_min_r"), fixed=P.get("fixed_rr"))
         p = {"side": side, "trigger": _r(trigger), "stop": _r(stop), "t1": tg["t1"], "t2": tg["t2"],
              "rr1": tg["rr1"], "flip": _r(flip) if flip else None, "source": source, "need_break": False,
              "status": "waiting" if tg["ok"] else "no room", "note": tg["note"]}
@@ -364,9 +399,15 @@ def run(day: pd.DataFrame, *, sl_buf: float, levels: list[tuple[str, float]] | N
                     entry = float(c[b])
                     stop = min(p["stop"], l[b] - tol) if up else max(p["stop"], h[b] + tol)
                     risk = abs(entry - stop)
-                    if p["t1"] is not None and abs(p["t1"] - entry) < P["min_rr"] * risk * 0.8:
+                    if P.get("fixed_rr"):  # measured targets from the actual fill and stop
+                        t1 = _r(entry + sgn * P["fixed_rr"][0] * risk)
+                        t2 = _r(entry + sgn * P["fixed_rr"][1] * risk)
+                    elif p["t1"] is not None and abs(p["t1"] - entry) < P["min_rr"] * risk * 0.8:
                         continue  # the retest candle already ate the room
-                    t1, t2 = p["t1"], p.get("t2")
+                    else:
+                        t1, t2 = p["t1"], p.get("t2")
+                        if P.get("t2_min_r") and t2 is not None and abs(t2 - entry) < P["t2_min_r"] * risk:
+                            t2 = _r(entry + sgn * P["t2_min_r"] * risk)
                     if P["t1_cap_r"] and t1 is not None and abs(t1 - entry) > P["t1_cap_r"] * risk:
                         t1 = _r(entry + sgn * P["t1_cap_r"] * risk)
                         t2 = p["t1"]
@@ -376,7 +417,7 @@ def run(day: pd.DataFrame, *, sl_buf: float, levels: list[tuple[str, float]] | N
                              "source": p["source"], "trigger": trig, "exit": None, "plan": p}
                     p["status"] = "entered"
                     version(te, "entry", {**p, "stop": _r(stop)}, status="entered",
-                            note=f"{'BUY CE' if up else 'BUY PE'} filled at {_fmt(entry)} on the retest of {_fmt(trig)}")
+                            note=f"{'CE' if up else 'PE'} retest entry at {_fmt(entry)} (retest of {_fmt(trig)} held)")
                     plans = [p]
                     break
         # 3. structure changes on a closed structure candle
@@ -429,9 +470,11 @@ def run(day: pd.DataFrame, *, sl_buf: float, levels: list[tuple[str, float]] | N
                 p["note"] = "after 2:45 PM — no new entries; the levels are for reference"
             plans = [p]
             kname = "Structure break" if ev["kind"] == "break" else ev["kind"]
+            what = (f"the opening-range {'high' if up else 'low'}" if ev.get("or")
+                    else f"the swing {'high' if up else 'low'}")
             version(te, ev["kind"], p,
-                    note=(f"{kname} {'up' if up else 'down'}: 15-min close {'above' if up else 'below'} the "
-                          f"swing {'high' if up else 'low'} {_fmt(ev['level'])}. " + (p["note"] or "")).strip())
+                    note=(f"{kname} {'up' if up else 'down'}: 15-min close {'above' if up else 'below'} "
+                          f"{what} {_fmt(ev['level'])}. " + (p["note"] or "")).strip())
     last = day.index[-1] + pd.Timedelta(minutes=5)
     if trade:
         up = trade["side"] == "bull"

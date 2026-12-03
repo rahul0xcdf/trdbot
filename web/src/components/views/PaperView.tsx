@@ -79,7 +79,12 @@ function mergeTrades(db: PaperTrade[], paper: PaperDesk, sid: string): PaperTrad
   const m = new Map<string, PaperTrade>();
   db.forEach((t) => m.set(t.id, t));
   Object.values(paper.books ?? {}).forEach((b) => b.trades?.forEach((t) => m.set(t.id, t)));
-  return [...m.values()].filter((t) => (t.strategy ?? "trend_pullback") === sid).sort((a, b) => (a.id < b.id ? 1 : -1));
+  // Newest first by ENTRY TIME. Sorting by id put NIFTY above BANKNIFTY within a day regardless of
+  // when they traded ("…-NIFTY-1" > "…-BANKNIFTY-2"), and "-10" before "-2".
+  const at = (t: PaperTrade) => String(t.entry?.t ?? t.date ?? "");
+  return [...m.values()]
+    .filter((t) => (t.strategy ?? "trend_pullback") === sid)
+    .sort((a, b) => (at(a) === at(b) ? (a.id < b.id ? 1 : -1) : at(a) < at(b) ? 1 : -1));
 }
 
 /* ── Leaderboard ─────────────────────────────────────────────────────────── */

@@ -129,10 +129,6 @@ def _prem(x) -> str:
     return f"₹{x:,.0f}" if x >= 20 else f"₹{x:.1f}"
 
 
-def _mood(b: str | None) -> str:
-    return {"Bullish": "🟢 Bullish", "Bearish": "🔴 Bearish"}.get(b or "", "🟡 Neutral")
-
-
 def _vix_word(v: float) -> str:
     return "very calm" if v < 12 else "calm" if v < 16 else "elevated" if v < 20 else "HIGH — trade small"
 
@@ -148,20 +144,9 @@ def _market_line(vix_row: dict | None, fii: dict | None, vix: bool = True) -> st
     return " · ".join(parts)
 
 
-def _allowed(sc: dict | None, bias: str) -> bool:
-    """A usable setup on a side the decision engine would take (never against the bias)."""
-    if not planner._usable(sc):
-        return False
-    return not ((bias == "Bullish" and sc["side"] == "bear") or (bias == "Bearish" and sc["side"] == "bull"))
-
-
 def _level_rows(plans: dict, biases: dict) -> list[tuple]:
-    def lvl(k, side):
-        sc = (plans.get(k) or {}).get(side)
-        return _f(sc["entry"]) if _allowed(sc, (biases.get(k) or {}).get("bias", "Neutral")) else "—"
-    return [("Bias", *[(biases.get(k) or {}).get("bias", "n/a") for k in KEYS]),
-            ("Buy above", *[lvl(k, "bull") for k in KEYS]),
-            ("Sell below", *[lvl(k, "bear") for k in KEYS])]
+    """Today's lean (from today's own price action) and BOTH sides' trigger levels for tomorrow."""
+    return [("Lean", *[(biases.get(k) or {}).get("bias", "n/a") for k in KEYS])] + _trigger_rows(plans)
 
 
 def _short_name(k: str) -> str:
@@ -187,39 +172,86 @@ def _sr_rows(scs: dict) -> list[tuple]:
 
 
 _WHY_SHORT = (("higher highs / higher lows", "uptrend"), ("lower highs / lower lows", "downtrend"),
-              ("mixed (range)", "range"), ("daily structure ", "daily "), ("last session closed ", "closed "))
+              ("mixed (range)", "range"), ("daily structure ", "daily "),
+              ("last session closed ", "yesterday closed "))
 
 
-def _why_line(k: str, bias: dict | None) -> str | None:
-    """'NIFTY: for — daily uptrend, PCR 1.3 · against — GIFT Nifty -0.30%' from the bias score's own reasons."""
-    pro, con = [], []
+def _trigger_rows(scs: dict) -> list[tuple]:
+    """'Up above' / 'Down below' rows: BOTH sides' triggers, whatever the lean — the level where
+    each idea starts (and where the opposite idea is dead)."""
+    def lvl(k, side):
+        e = ((scs.get(k) or {}).get(side) or {}).get("entry")
+        return _f(e) if e is not None else "—"
+    return [("Up above", *[lvl(k, "bull") for k in KEYS]),
+            ("Down below", *[lvl(k, "bear") for k in KEYS])]
+
+
+_CTX_SKIP = ("GIFT", "FII", "S&P")  # already on the GIFT / VIX · FII lines
+
+
+def _context_line(k: str, plan: dict | None, bias: dict | None) -> str | None:
+    """'NIFTY: daily uptrend · above rising 20 & 50 EMA · 2 down days in a row (-1.8%) · gap-up opens
+    under yesterday's high 25,814 — first resistance · PCR 0.68' — facts, no for/against verdict."""
+    items = []
     for w in (bias or {}).get("why") or []:
-        sign, _, text = w.partition(" ")
-        text = re.sub(r"\s*\(.*?\)", "", text).strip()
+        text = re.sub(r"\s*\(.*?\)", "", w.partition(" ")[2]).strip()
         for a, b in _WHY_SHORT:
             text = text.replace(a, b)
-        (pro if sign.startswith("+") else con).append(text)
-    if not pro and not con:
+        if text and not text.startswith(_CTX_SKIP):
+            items.append(text)
+    pcr = [x for x in items if x.startswith("PCR")]
+    items = [x for x in items if not x.startswith("PCR")] + list((plan or {}).get("context") or []) + pcr
+    if not items:
         return None
-    parts = ([f"for — {', '.join(pro[:3])}"] if pro else []) + ([f"against — {', '.join(con[:2])}"] if con else [])
-    return f"{_short_name(k)}: " + " · ".join(parts)
+    return _brief(f"{_short_name(k)}: " + " · ".join(items), 230)
 
 
-def _plan_b(dec: dict, plans: dict) -> str | None:
-    """What to do if the market goes the other way first (the other side's trigger, or the stop)."""
-    best = dec.get("best")
-    if not best or dec.get("action", "").startswith("WAIT FOR BREAKOUT"):
-        return None
-    _, k, side, sc = best
-    up = side == "bull"
-    other = (plans.get(k) or {}).get("bear" if up else "bull")
-    if planner._usable(other):
-        return (f"🔁 <b>Plan B:</b> if {_short_name(k)} makes a 15-min close {'below' if up else 'above'} "
-                f"{_f(other['entry'])} first, skip the {'CE' if up else 'PE'} — the picture has flipped; "
-                f"{'PE' if up else 'CE'} only on its retest (stop {_f(other['stop'])}, target {_f(other['t1'])}).")
-    lvl = (other or {}).get("entry") or sc.get("stop")
-    return (f"🔁 <b>Plan B:</b> a 15-min close {'below' if up else 'above'} {_f(lvl)} cancels the "
-            f"{'bullish' if up else 'bearish'} idea — no trade on the other side (its target is too close), so stand aside.")
+def _scenario_block(scs: dict) -> list[str]:
+    """Both sides of each index next to each other: trigger, stop, target, R:R and the option —
+    conditional ideas to check on the chart, not orders."""
+    out = ["🔍 <b>Scenarios after 9:45 — check, don't chase</b>"]
+    notes, band, exps = [], [], []
+    for k in KEYS:
+        sc = scs.get(k) or {}
+        up, dn = sc.get("bull") or {}, sc.get("bear") or {}
+        if up.get("entry") is None and dn.get("entry") is None:
+            continue
+
+        def cell(s, fn):
+            return fn(s) if s.get("entry") is not None else "—"
+
+        def opt_cell(s, fn):
+            return fn(s["option"]) if planner._usable(s) else "—"
+        rows = [("Trigger", cell(up, lambda s: _f(s["entry"])), cell(dn, lambda s: _f(s["entry"]))),
+                ("Stop", cell(up, lambda s: _f(s["stop"])), cell(dn, lambda s: _f(s["stop"]))),
+                ("Target", cell(up, lambda s: _f(s["t1"])), cell(dn, lambda s: _f(s["t1"]))),
+                ("R:R", cell(up, lambda s: f"1:{s['rr1']:.1f}"), cell(dn, lambda s: f"1:{s['rr1']:.1f}")),
+                ("Option", *[opt_cell(s, lambda o, s=s: f"{o['strike']:.0f} {'CE' if s['side'] == 'bull' else 'PE'}")
+                             for s in (up, dn)]),
+                ("Premium", *[opt_cell(s, lambda o: _prem(o["premiums"]["entry"])) for s in (up, dn)])]
+        out.append(_table(rows, head=(_short_name(k), "Up", "Down")))
+        for word, s in (("up", up), ("down", dn)):
+            name = f"{_short_name(k)} {word}"
+            if s.get("entry") is None:
+                notes.append(f"{name}: no level within reach — wait for the opening range.")
+            elif not s.get("rr_ok"):
+                notes.append(f"{name}: target only {abs(s['t1'] - s['entry']):,.0f} pts away (1:{s['rr1']:.1f}) — "
+                             "no trade from this level; the 15-min re-plan may find room.")
+            elif not s.get("option"):
+                notes.append(f"{name}: {s.get('option_note') or 'no liquid option'}.")
+            elif not s.get("sizing_ok"):
+                notes.append(f"{name}: {_no_capital(s.get('size_reason'))}.")
+        if up.get("entry") is not None and dn.get("entry") is not None:
+            band.append(f"{_short_name(k)} {_f(dn['entry'])}–{_f(up['entry'])}")
+        exp = next((s["option"]["expiry"] for s in (up, dn) if planner._usable(s)), None)
+        if exp:
+            exps.append(f"{_short_name(k)} {exp:%d %b}")
+    out += [_esc(n) for n in notes[:3]]
+    if band:
+        out.append("⏸ No-trade zone: " + " · ".join(band) + ". Take only the side that triggers.")
+    if exps:
+        out.append(f"<i>Expiry {' · '.join(exps)}; premium = estimate at the trigger.</i>")
+    return out
 
 
 def _morning_sides(m: dict | None) -> dict | None:
@@ -276,7 +308,7 @@ def _structure_line(k: str, r: dict | None, max_events: int = 3) -> str | None:
         now = f"{'bullish' if cur['side'] == 'bull' else 'bearish'}, but no trade — next level too close"
     elif cur and st == "waiting":
         up = cur["side"] == "bull"
-        now = (f"BUY {'CE' if up else 'PE'} only on a retest of {_f(cur['trigger'])} that holds "
+        now = (f"{'CE' if up else 'PE'} setup only on a retest of {_f(cur['trigger'])} that holds "
                f"(stop {_f(cur['stop'])}, T1 {_f(cur['t1'])})")
     elif st == "done":
         now = "no new entries after 2:45 PM"
@@ -314,12 +346,13 @@ def _trade_block(dec: dict, title: str, plans: dict | None = None, note: str | N
     else:
         when = (f"Enter only after a 15-min close {'above' if up else 'below'} {_f(sc['entry'])}, "
                 "then a retest that holds.")
-    out = [f"✅ <b>{title}: BUY {_esc(o['name'])}</b> <i>({_esc(note) if note else dec['confidence'].lower() + ' confidence'})</i>",
+    out = [f"🔍 <b>{title}: {_esc(o['name'])}</b> <i>({_esc(note) if note else dec['confidence'].lower() + ' confidence'}"
+           " — only if your chart confirms)</i>",
            _table(rows, head=("", "Option", _short_name(k))), when]
     if dec.get("action", "").startswith("WAIT FOR BREAKOUT"):
         other = ((plans or {}).get(k) or {}).get("bear" if up else "bull")
         if planner._usable(other):
-            out.append(f"No clear bias — or <b>BUY {'PE' if up else 'CE'}</b> instead if {_short_name(k)} closes "
+            out.append(f"No clear side — or the <b>{'PE' if up else 'CE'}</b> setup instead if {_short_name(k)} closes "
                        f"{'below' if up else 'above'} {_f(other['entry'])} first. Take only the side that triggers.")
         else:
             out.append("No clear bias — take it only if this side triggers.")
@@ -352,7 +385,10 @@ def _trend_word(i: dict) -> str:
 
 
 def _action_words(a: str) -> str:
-    return a.replace("ENTER: ", "").replace(" (only on confirmation)", " on confirmation")
+    """Planner actions as things to check, not orders: 'ENTER: BUY CE (only on confirmation)' →
+    'CE setup — confirm first'."""
+    return (a.replace("ENTER: ", "").replace(" (only on confirmation)", " — confirm first")
+             .replace("BUY CE", "CE setup").replace("BUY PE", "PE setup").replace(" → ", " — "))
 
 
 # ── Data gathering ────────────────────────────────────────────────────────────
@@ -526,7 +562,11 @@ def build_premarket() -> tuple[str, dict]:
         "beginner_tip": "1 sentence of practical risk advice for today specifically.",
     }) or {}
 
-    lines = [f"🌅 <b>Pre-market · {now:%a %d %b}</b>", f"Mood: <b>{_mood(dec['market_bias'])}</b>"]
+    # The 8:45 message is a MAP, not a call: pre-open signals (GIFT gap, daily EMAs, yesterday's
+    # close, the last days' move) picked the side of the move after 9:45 only ~50% of the time
+    # (planner.open_context). So: real levels, both scenarios side by side, what the open walks
+    # into, and a checklist the trader ticks on the chart before any entry. No "BUY" headline.
+    lines = [f"🌅 <b>Pre-market · {now:%a %d %b}</b>"]
     if gift and gift_pct is not None:
         lines.append(f"GIFT Nifty {_pct(gift_pct)}"
                      + (f" → NIFTY opens ≈ {_f(gift['implied_open'])}" if gift.get("implied_open") else ""))
@@ -534,36 +574,132 @@ def build_premarket() -> tuple[str, dict]:
     if ml:
         lines.append(ml)
     scs = {k: plans[k].get("scenarios") or {} for k in KEYS}
-    rows = [("Prev close", *[_f((g["snaps"][k]["prev"] or {}).get("close")) for k in KEYS])]
-    rows += _level_rows(scs, biases)
-    rows += _sr_rows(scs)
+    rows = [("Prev close", *[_f((g["snaps"][k]["prev"] or {}).get("close")) for k in KEYS]),
+            ("Prev high", *[_f((g["snaps"][k]["prev"] or {}).get("high")) for k in KEYS]),
+            ("Prev low", *[_f((g["snaps"][k]["prev"] or {}).get("low")) for k in KEYS])]
+    rows += _trigger_rows(scs)
     lines += ["", _table(rows)]
-    why = [w for k in KEYS if (w := _why_line(k, biases.get(k)))]
-    if why:
-        lines += ["🧭 <b>Why</b>"] + [_esc(_brief(w, 150)) for w in why]
-    lines += [""] + _trade_block(dec, "Today", scs)
-    pb = _plan_b(dec, scs)
-    if pb:
-        lines.append(pb)
-    lines.append("<i>The plan is re-drawn on every 15-min break of structure — if the market turns, the 11:45 "
-                 "report says what changed.</i>")
+    ctx_lines = [c for k in KEYS if (c := _context_line(k, plans.get(k), biases.get(k)))]
+    if ctx_lines:
+        lines += ["🧭 <b>What the open walks into</b> <i>(context, not a call)</i>"] + [_esc(c) for c in ctx_lines]
+    lines.append("<i>Pre-open signals pick the side only about half the time — the first 15-min break after "
+                 "9:45 decides.</i>")
+    lines += [""] + _scenario_block(scs)
+    lines += ["", "✔️ <b>Before any entry — all 4 on your chart</b>",
+              "1. A 15-min candle CLOSED past the trigger (a wick doesn't count)",
+              "2. Price is on the same side of VWAP",
+              "3. Retest held: a 5-min candle closed back past the level",
+              "4. Stop goes in the moment you enter",
+              "<i>Miss one → no trade. If the market turns, the 11:45 report has the new plan.</i>"]
     ctx = _first(ai.get("global_read"), 2) or (headlines[0]["title"] if headlines else "")
     if ctx:
-        lines += ["", f"📰 {_esc(_brief(ctx, 260))}"]
+        lines += ["", f"📰 {_esc(_brief(ctx, 220))}"]
     for e in cal_today:
         if e["impact"] == "HIGH":
             lines.append(f"⚠️ {_esc(e['event'])}{' at ' + e['time'].replace(' IST', '') if e.get('time') else ''} "
                          "— no new trade until it's out")
-    lines.append("<i>No trade before 9:45 AM. Not advice — check live prices.</i>")
+    lines.append("<i>Nothing before 9:45 AM. Not advice — check live prices.</i>")
 
     save_day_plan(now, plans)
     nifty_chain = (g["snaps"]["NIFTY"]["chain"] or {}).get("summary")
     return "\n".join(lines), {"nifty_chain": nifty_chain, "vix": g["vix_row"], "fii_dii": fii,
                               "plans": plans, "decision": dec,
+                              # chart images sent right after the text (bot.flow_premarket)
+                              "charts": premarket_charts(g, plans, now),
                               # for modules/publish.py (website) — the same objects, no new numbers
                               "web": {"g": g, "plans": plans, "biases": biases, "decision": dec, "ai": ai,
                                       "acct": acct, "gift": gift, "cues": cues, "headlines": headlines,
                                       "events_today": cal_today}}
+
+
+# ── Chart images (modules/chart_image.py) ─────────────────────────────────────
+
+def _chart_bars(key: str):
+    """~1 month of 30-min bars: the structure lines and Fibonacci need ~2 weeks of swings
+    (3 Dec 2026's target sat on a 24 Nov swing low — older than the 5 days the reports load)."""
+    return market_data.get_bars(planner.INDICES[key]["yf"], "1mo", "30m")
+
+
+def premarket_charts(g: dict, plans: dict, now: datetime) -> list[tuple[bytes, str]]:
+    """(png, caption) per index for the 8:45 report. A failed chart only costs the image."""
+    out = []
+    for k in KEYS:
+        try:
+            p = plans.get(k) or {}
+            raw = _chart_bars(k) if p.get("ok") else None
+            if raw is None or not len(raw):
+                continue
+            from modules import chart_image
+            out.append(chart_image.index_chart(
+                planner.INDICES[k]["label"], raw[raw.index.date < now.date()], g["snaps"][k]["prev"],
+                p["scenarios"], when=f"plan for {now:%a %d %b}", expected_open=p.get("expected_open")))
+        except Exception as e:
+            print(f"[WARN] chart {k}: {e}")
+    return out
+
+
+def _replan_scenarios(r: dict | None) -> dict:
+    """The live re-plan's current setup in the shape chart_image._zone reads."""
+    for v in reversed((r or {}).get("versions") or []):
+        if v["status"].startswith("closed") or v["status"] in ("chop", "missed"):
+            break
+        if v.get("side") in ("bull", "bear") and v.get("trigger") is not None and v["source"] != "8:45 plan":
+            return {v["side"]: {k: v.get(k) for k in ("trigger", "stop", "t1", "rr1", "status")}}
+    return {}
+
+
+def chart_pack(now: datetime, symbols: str = "") -> list[tuple[bytes, str]]:
+    """
+    Charts on demand (bot.py RUN_TYPE=charts): NIFTY + BANK NIFTY drawn for the
+    time it is — before 9:15 the day's plan, in market hours the live re-plan's
+    setup with today's opening range and VWAP, after the close tomorrow's plan —
+    then a daily chart per stock in `symbols` ("BEML:2753/3005, OBEROIRLTY:2347").
+    """
+    from modules import chart_image
+    hm = (now.hour, now.minute)
+    trading = now.weekday() < 5
+    mode = "live" if trading and (9, 15) <= hm <= (15, 30) else ("pre" if trading and hm < (9, 15) else "eod")
+    out = []
+    try:
+        g = _gather(mode, now)
+        acct = planner.account()
+        gift_pct = (nse_data.get_gift_nifty() or {}).get("change_pct") if mode == "pre" else None
+        morning = load_day_plan(now.date()) if mode == "live" else {}
+    except Exception as e:
+        print(f"[WARN] chart pack data: {e}")
+        g = None
+    for k in KEYS if g else ():
+        try:
+            snap, raw = g["snaps"][k], _chart_bars(k)
+            if raw is None or not len(raw):
+                continue
+            label, today, exp = planner.INDICES[k]["label"], None, None
+            if mode == "pre":
+                p = planner.premarket_plan(snap, gift_pct, now, acct)
+                scen, prev, exp, when = p.get("scenarios"), snap["prev"], p.get("expected_open"), f"plan for {now:%a %d %b}"
+                raw = raw[raw.index.date < now.date()]
+            elif mode == "live" and snap.get("intraday"):
+                i = snap["intraday"]
+                scen = _replan_scenarios(_live_replan(snap, morning.get(k)))
+                prev, when = snap["prev"], f"now {now:%H:%M}"
+                today = {"or_high": i["or30"]["high"], "or_low": i["or30"]["low"], "vwap": i["vwap"]}
+            else:
+                e = planner.eod_analysis(snap, now, acct) if snap.get("today") and snap.get("intraday") else {}
+                scen, prev = e.get("tomorrow"), snap.get("today") or snap["prev"]
+                when = f"plan for {_next_trading_day(now.date(), g['holidays']):%a %d %b}"
+            out.append(chart_image.index_chart(label, raw, prev, scen, when=when, expected_open=exp, today=today))
+        except Exception as e:
+            print(f"[WARN] chart {k}: {e}")
+    for sym, lvls in chart_image.parse_symbols(symbols):
+        try:
+            d = market_data.get_bars(f"{sym}.NS", "5y", "1d")
+            if d is None or len(d) < 60:
+                print(f"[WARN] chart {sym}: no daily data")
+                continue
+            out.append(chart_image.stock_chart(sym, d, lvls))
+        except Exception as e:
+            print(f"[WARN] chart {sym}: {e}")
+    return out
 
 
 # ── 11:45 AM — Midday ─────────────────────────────────────────────────────────
@@ -576,10 +712,14 @@ def _morning_lines(mids: dict, snaps: dict) -> list[str]:
         if not mp or not m or not m.get("ok") or not mp.get("status"):
             continue
         said = []
-        for side, word in (("bull", "buy"), ("bear", "sell")):
+        for side, word in (("bull", "up"), ("bear", "down")):
             st = mp["status"].get(side) or {}
             s = st.get("status")
             if s in _STATUS_SHORT:
+                if not ((m.get("scenarios") or {}).get(side) or {}).get("rr_ok"):
+                    # the 8:45 report showed this side as "no trade from this level" — say so
+                    said.append(f"{word} side (no trade at 8:45, target too close) {s.split(',')[0]}")
+                    continue
                 extra = f" ({st['pnl_pts']:+,.0f} pts)" if s == "open" and st.get("pnl_pts") is not None else ""
                 said.append(f"{word} {_STATUS_SHORT[s]}{extra}")
         out.append(f"{_short_name(k)}: " + ("; ".join(said) if said else "no trigger yet"))
@@ -674,10 +814,10 @@ def build_midday() -> tuple[str, dict]:
                      f"{_esc(_brief(_no_capital(mids[k]['action_why']), 110))}")
     if rp_trades:
         k, sc = rp_trades[0]
-        lines += _trade_block({"best": (0, k, sc["side"], sc), "confidence": "", "action": "ENTER"}, "New trade",
+        lines += _trade_block({"best": (0, k, sc["side"], sc), "confidence": "", "action": "ENTER"}, "Setup to check",
                               note="live re-plan · 15-min structure")
     elif enter:
-        lines += _trade_block(dec, "New trade", plans)
+        lines += _trade_block(dec, "Setup to check", plans)
     ctx = _first(ai.get("what_is_happening"), 2)
     if ctx:
         lines += ["", f"🧭 {_esc(_brief(ctx, 260))}"]
@@ -758,8 +898,9 @@ def _replan_action(k: str, r: dict | None, snap: dict, now: datetime, acct: dict
     if sc.get("option") and not sc.get("sizing_ok"):
         return ("NO TRADE", f"the {'bullish' if up else 'bearish'} retest setup is valid, but "
                             f"{sc.get('size_reason') or '1 lot does not fit your money settings'}", None)
-    return (f"BUY {kind} ON RETEST", f"15-min structure {_EV_WORD.get(cur['source'], 'broke')} "
-                                     f"{'up' if up else 'down'} — buy only the retest of {_f(cur['trigger'])}", sc)
+    return (f"{kind} SETUP — RETEST ONLY", f"15-min structure {_EV_WORD.get(cur['source'], 'broke')} "
+                                          f"{'up' if up else 'down'} — check for a retest of {_f(cur['trigger'])} "
+                                          "that holds; no retest, no trade", sc)
 
 
 def _macro_ahead(today: date, holidays, days: int = 7) -> str | None:
@@ -854,13 +995,15 @@ def build_evening(days_ahead: int = 7) -> tuple[str, dict]:
     if plans:
         scs = {k: (eods[k].get("tomorrow") or {}) for k in KEYS if k in eods}
         lines += ["", "<b>Tomorrow</b>", _table(_level_rows(plans, biases) + _sr_rows(scs))]
-        best = dec.get("best")
-        if best:
-            _, k, side, sc = best
-            when = ("on a pullback to VWAP that holds" if sc.get("how") == "pullback" else
-                    f"only after a 15-min close {'above' if side == 'bull' else 'below'} {_f(sc['entry'])} + retest")
-            lines.append(f"👉 <b>Plan: BUY {_short_name(k)} {'CE' if side == 'bull' else 'PE'}</b> {when}. "
-                         "Final call at 8:45 AM.")
+        watch = []
+        for k in KEYS:
+            p = plans.get(k) or {}
+            up, dn = (p.get("bull") or {}).get("entry"), (p.get("bear") or {}).get("entry")
+            if up is not None or dn is not None:
+                watch.append(f"{_short_name(k)} up only above {_f(up)}, down only below {_f(dn)}")
+        if watch:
+            lines.append(f"👉 <b>Watch tomorrow:</b> {_esc('; '.join(watch))} (15-min close + retest). "
+                         "The open decides the side — the 8:45 AM report has both scenarios.")
         else:
             lines.append("⛔ <b>No trade planned</b>" + (f" — {_esc(_brief(_first(_no_capital(dec['reason'])), 150))}"
                                                         if dec.get("reason") else ""))

@@ -160,12 +160,46 @@ class Planner(unittest.TestCase):
         self.assertFalse(sc["bear"]["valid"])
         self.assertIn("within reach", sc["bear"]["reason"])
 
+    def test_far_level_is_not_a_target(self):
+        # 3 Dec 2026: the 27,000 call-OI wall became T1 from a ~26,000 entry (an "18R" setup).
+        # Levels more than 1 daily ATR from the entry are not day-trade targets → measured 2R / 3R.
+        sc = planner.build_scenarios(25850, [("PDH", 26000), ("call-OI wall", 27000), ("PDL", 25600)], atr=300)
+        self.assertEqual(sc["bull"]["entry"], 26000)
+        self.assertNotEqual(sc["bull"]["t1"], 27000)
+        self.assertEqual(sc["bull"]["rr1"], 2.0)
+        self.assertLessEqual(sc["bull"]["t2"] - sc["bull"]["entry"], 300)
+
+    def test_open_context_is_facts_not_a_call(self):
+        idx = pd.date_range("2026-10-01", periods=60, freq="B", tz="Asia/Kolkata")
+        close = pd.Series([25000.0 + 20 * i for i in range(58)] + [26100.0, 25700.0], index=idx)
+        daily = pd.DataFrame({"Open": close, "High": close + 80, "Low": close - 80, "Close": close})
+        tech = planner._daily_tech(daily)
+        self.assertEqual(tech["streak"], -2)   # 26,140 → 26,100 → 25,700
+        snap = {"tech": tech, "prev": {"high": 25780.0, "low": 25620.0}}
+        ctx = planner.open_context(snap, exp_open=25760.0, gap=0.6)
+        self.assertIn("2 down days in a row", ctx[0])
+        self.assertIn("under yesterday's high 25,780", ctx[1])
+        self.assertIn("above yesterday's high", planner.open_context(snap, 25850.0, 0.6)[1])
+
     def test_poor_rr_is_no_trade(self):
-        # Resistances every 50 pts with a 60-pt stop: no target pays 1.5R → NO TRADE
+        # Resistances every 50 pts with a 60-pt stop: no target pays 2R → NO TRADE
         named = [("PDH", 25100), ("R1", 25150), ("R2", 25200)]
         sc = planner.build_scenarios(25000, named, atr=400)
         self.assertFalse(sc["bull"]["rr_ok"])
-        self.assertIn("below 1:1.5", sc["bull"]["reason"])
+        self.assertIn("below 1:2", sc["bull"]["reason"])
+
+    def test_first_target_needs_1_to_2(self):
+        # Trigger 25,100 (stop 60 pts), next resistance 25,200 = 1.67R: passed the old 1:1.5 rule, not 1:2
+        sc = planner.build_scenarios(25000, [("PDH", 25100), ("R1", 25200), ("R2", 25240)], atr=400)
+        self.assertEqual(planner.MIN_RR, 2.0)
+        self.assertEqual(sc["bull"]["entry"], 25100)
+        self.assertAlmostEqual(sc["bull"]["rr1"], 1.67, places=2)
+        self.assertFalse(sc["bull"]["rr_ok"])
+        self.assertIn("below 1:2", sc["bull"]["reason"])
+        # room for 2R → a valid plan, T1 at least 2R away
+        sc = planner.build_scenarios(25000, [("PDH", 25100), ("R1", 25225)], atr=400)
+        self.assertTrue(sc["bull"]["rr_ok"])
+        self.assertGreaterEqual(sc["bull"]["t1"] - sc["bull"]["entry"], 2 * sc["bull"]["risk_pts"])
 
     def test_close_level_reanchors_trigger(self):
         # 25,100 has 25,150 right above it (poor R:R) → trigger moves to 25,150, measured targets

@@ -257,6 +257,33 @@ class Paper(unittest.TestCase):
             sent.assert_called_once()
             os.environ.pop("PAPER_TELEGRAM", None)
 
+    def test_afternoon_leg_does_not_double_count_morning_trades(self):
+        """Leg 2 (12:31) reloads the morning's closed trades from the website into `history` AND gets the
+        same trades back in today's state. Stats / leaderboard must count each trade once."""
+        days = ["2026-11-23", "2026-11-24", "2026-11-25"]
+        rng = np.random.default_rng(3)
+        sess = [list(26000 + np.cumsum(rng.normal(0, 8, 75))) for _ in days[:-1]]
+        up = list(26000 + np.linspace(0, 160, 75) + rng.normal(0, 6, 75))
+        df = session_bars(days, sess + [up])
+        cfg = {"instruments": ["NIFTY"], "strategies": ["orb15", "ema_cross"]}
+        leg1 = paper.Book(cfg)
+        for t in df[df.index.date == date(2026, 11, 25)].index[:40]:
+            now = (t + pd.Timedelta(minutes=5, seconds=30)).to_pydatetime()
+            leg1.step(now, {"NIFTY": model_market("NIFTY", df[df.index <= t], now)})
+        closed = leg1.closed_trades()
+        self.assertTrue(closed, "the morning needs closed trades for this test")
+        before = {r["id"]: r["all"]["trades"] for r in leg1.leaderboard()}
+        # what live._load_book hands leg 2: website history (incl. today's closed) + today's states
+        leg2 = paper.Book(cfg, history=closed, states=leg1.states())
+        leg2.ensure_day(datetime(2026, 11, 25, 12, 31, tzinfo=IST))
+        self.assertEqual({r["id"]: r["all"]["trades"] for r in leg2.leaderboard()}, before)
+        self.assertEqual(len(leg2.closed_trades()), len(closed))
+        # and the next morning, yesterday's trades are history exactly once
+        nxt = paper.Book(cfg, history=closed, states=leg1.states())
+        nxt.ensure_day(datetime(2026, 11, 26, 8, 47, tzinfo=IST))
+        self.assertEqual(sum(r["all"]["trades"] for r in nxt.leaderboard()), len(closed))
+        self.assertTrue(all(r["today_trades"] == 0 for r in nxt.leaderboard()))
+
     def test_trailed_stop_does_not_replay_old_candles(self):
         desk = paper.Desk({"instruments": ["NIFTY"]}, strategy=strategies.REGISTRY["trend_pullback"])
         now = datetime(2026, 11, 25, 10, 0, 30, tzinfo=IST)
