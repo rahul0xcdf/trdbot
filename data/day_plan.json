@@ -1,43 +1,43 @@
 {
- "date": "2026-12-02",
+ "date": "2026-12-03",
  "plans": {
   "NIFTY": {
    "bull": {
     "side": "bull",
-    "entry": 25732.12,
-    "stop": 25677.61,
-    "t1": 25812.68,
-    "t2": 25882.53,
-    "rr1": 1.48,
-    "rr_ok": false
+    "entry": 25992.6,
+    "stop": 25938.16,
+    "t1": 27000.0,
+    "t2": 27054.44,
+    "rr1": 18.51,
+    "rr_ok": true
    },
    "bear": {
     "side": "bear",
-    "entry": null,
-    "stop": null,
-    "t1": null,
-    "t2": null,
-    "rr1": null,
+    "entry": 25664.52,
+    "stop": 25718.96,
+    "t1": 25597.58,
+    "t2": 25535.03,
+    "rr1": 1.23,
     "rr_ok": false
    }
   },
   "BANKNIFTY": {
    "bull": {
     "side": "bull",
-    "entry": 64015.15,
-    "stop": 63848.75,
-    "t1": 64184.03,
-    "t2": 64317.37,
-    "rr1": 1.01,
-    "rr_ok": false
+    "entry": 64462.15,
+    "stop": 64297.69,
+    "t1": 65000.0,
+    "t2": 65193.4,
+    "rr1": 3.27,
+    "rr_ok": true
    },
    "bear": {
     "side": "bear",
-    "entry": null,
-    "stop": null,
-    "t1": null,
-    "t2": null,
-    "rr1": null,
+    "entry": 64019.85,
+    "stop": 64184.31,
+    "t1": 63785.55,
+    "t2": 63665.78,
+    "rr1": 1.42,
     "rr_ok": false
    }
   }
