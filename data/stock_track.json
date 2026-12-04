@@ -1,71 +1,71 @@
 {
  "ok": true,
- "generated_at": "2026-12-01T14:35:19+05:30",
+ "generated_at": "2026-12-04T15:40:56+05:30",
  "test_dates": 46,
  "step_sessions": 5,
  "month_model": {
   "periods": 43,
-  "from": "2025-12-19",
-  "to": "2026-10-29",
-  "spread_avg": 1.66,
-  "spread_pos_pct": 70,
-  "up_excess": 0.57,
-  "down_excess": -1.09,
+  "from": "2025-12-24",
+  "to": "2026-11-03",
+  "spread_avg": 0.68,
+  "spread_pos_pct": 47,
+  "up_excess": 0.02,
+  "down_excess": -0.65,
   "up_rose_pct": 53,
-  "down_fell_pct": 56,
-  "up_beat_pct": 56,
+  "down_fell_pct": 53,
+  "up_beat_pct": 48,
   "down_lagged_pct": 57,
   "by_third": [
    {
-    "from": "2025-12-19",
-    "to": "2026-03-27",
-    "spread_avg": 3.53,
-    "spread_pos_pct": 79
+    "from": "2025-12-24",
+    "to": "2026-04-02",
+    "spread_avg": 2.02,
+    "spread_pos_pct": 50
    },
    {
-    "from": "2026-04-07",
-    "to": "2026-07-13",
-    "spread_avg": 0.38,
-    "spread_pos_pct": 57
+    "from": "2026-04-10",
+    "to": "2026-07-16",
+    "spread_avg": -0.07,
+    "spread_pos_pct": 50
    },
    {
-    "from": "2026-07-20",
-    "to": "2026-10-29",
-    "spread_avg": 1.11,
-    "spread_pos_pct": 73
+    "from": "2026-07-23",
+    "to": "2026-11-03",
+    "spread_avg": 0.12,
+    "spread_pos_pct": 40
    }
   ]
  },
  "week_movers": {
   "periods": 46,
-  "from": "2025-12-19",
-  "to": "2026-11-20",
-  "spread_avg": 0.55,
-  "spread_pos_pct": 52,
-  "up_excess": 0.44,
-  "down_excess": -0.11,
-  "up_rose_pct": 52,
-  "down_fell_pct": 53,
-  "up_beat_pct": 49,
+  "from": "2025-12-24",
+  "to": "2026-11-26",
+  "spread_avg": 0.91,
+  "spread_pos_pct": 63,
+  "up_excess": 0.45,
+  "down_excess": -0.45,
+  "up_rose_pct": 51,
+  "down_fell_pct": 56,
+  "up_beat_pct": 51,
   "down_lagged_pct": 57,
   "by_third": [
    {
-    "from": "2025-12-19",
-    "to": "2026-04-07",
-    "spread_avg": 1.61,
-    "spread_pos_pct": 80
+    "from": "2025-12-24",
+    "to": "2026-04-10",
+    "spread_avg": 1.69,
+    "spread_pos_pct": 73
    },
    {
-    "from": "2026-04-15",
-    "to": "2026-07-27",
-    "spread_avg": 1.14,
-    "spread_pos_pct": 53
+    "from": "2026-04-20",
+    "to": "2026-07-30",
+    "spread_avg": 1.22,
+    "spread_pos_pct": 60
    },
    {
-    "from": "2026-08-03",
-    "to": "2026-11-20",
-    "spread_avg": -0.98,
-    "spread_pos_pct": 25
+    "from": "2026-08-06",
+    "to": "2026-11-26",
+    "spread_avg": -0.12,
+    "spread_pos_pct": 56
    }
   ]
  },
