@@ -173,10 +173,43 @@ export async function getQuote(inst: Instrument): Promise<Quote> {
 
 export async function getCandles(inst: Instrument, range: string, interval: string): Promise<CandleSeries> {
   if (isDemo()) return demoCandles(inst, range, interval);
-  const f = (await yahooMany([inst.yahoo], range, interval, interval === "1d" ? 600 : 30)).get(inst.yahoo);
+  const syms = inst.proxy ? [inst.yahoo, inst.proxy] : [inst.yahoo];
+  const got = await yahooMany(syms, range, interval, interval === "1d" ? 600 : 30);
+  const f = got.get(inst.yahoo);
   if (!f?.ok) return { symbol: inst.key, interval, range, candles: [], updated: null, source: SOURCE, error: f?.error ?? "no data" };
   const t = f.res.meta.regularMarketTime;
-  return { symbol: inst.key, interval, range, candles: toCandles(f.res), updated: t ? new Date(t * 1000).toISOString() : null, source: SOURCE };
+  let candles = toCandles(f.res);
+  let volume_source: string | undefined;
+  const px = inst.proxy ? got.get(inst.proxy) : undefined;
+  if (px?.ok && !candles.some((c) => c.volume > 0)) {
+    const w = withProxyVolume(candles, toCandles(px.res));
+    if (w) {
+      candles = w;
+      volume_source = `${inst.proxy!.replace(/\.NS$/, "")} volume (proxy)`;
+    }
+  }
+  return { symbol: inst.key, interval, range, candles, updated: t ? new Date(t * 1000).toISOString() : null, source: SOURCE, volume_source };
+}
+
+/**
+ * An NSE index has no traded volume of its own (Yahoo reports 0), so each
+ * index bar takes the volume its tracking ETF printed in the same bar — the
+ * engine does the same for its VWAP and value area (modules/levels.add_weights).
+ * A bar where the ETF printed nothing keeps 5% of the median, like the engine.
+ */
+function withProxyVolume(index: Candle[], proxy: Candle[]): Candle[] | null {
+  const byT = new Map(proxy.map((c) => [c.time, c.volume]));
+  const vols = proxy.map((c) => c.volume).filter((v) => v > 0).sort((a, b) => a - b);
+  if (!vols.length) return null;
+  const floor = Math.max(vols[Math.floor(vols.length / 2)] * 0.05, 1);
+  let hits = 0;
+  const out = index.map((c) => {
+    const v = byT.get(c.time);
+    if (v && v > 0) hits++;
+    return { ...c, volume: Math.round(v && v > 0 ? v : floor) };
+  });
+  // timestamps that don't line up (different session stamps) would give a flat fake profile
+  return hits >= index.length * 0.5 ? out : null;
 }
 
 /* ── Demo: deterministic synthetic prices (DEMO_MODE=1 only) ─────────────── */

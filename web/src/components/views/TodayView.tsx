@@ -19,6 +19,7 @@ import { ReplanStrip } from "../market/replan";
 import { QuoteRow } from "../market/quotes";
 import { IndexRead } from "../market/read";
 import { NoTradeBand, SetupCard } from "../market/setups";
+import { TradeVerdict } from "../market/verdict";
 import { BiasChip, Delta, Empty, Fresh, Live, Panel, PanelHead, Segmented, Tag, clsx } from "../ui";
 
 const AI_KEYS: Record<string, string[]> = {
@@ -134,6 +135,11 @@ export function TodayView() {
             <SessionTimeline state={state} />
           </div>
         </div>
+      </section>
+
+      {/* ── Trade or wait (live re-plan) ────────────────── */}
+      <section className="order-1 lg:order-none lg:col-span-3">
+        <TradeVerdict indexKey={key} label={INDEX_LABEL[key]} replan={rp} current={cur} plan={snap?.indices?.[key]?.plan ?? null} />
       </section>
 
       {/* ── Index cards ──────────────────────────────────── */}

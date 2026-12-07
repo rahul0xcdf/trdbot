@@ -9,8 +9,11 @@ import { useTerminalState } from "../shell/context";
 import { indexValue } from "../market/indices";
 import { LevelLadder } from "../market/levels";
 import { PriceChart } from "../market/PriceChart";
+import { GoChart } from "../market/GoChart";
+import { FlowPanel, LAYER_COLOR, layerLines, useFlowAnalysis } from "../market/flowpanel";
+import { TradeVerdict } from "../market/verdict";
 import { AnalysisStamp } from "../market/engine";
-import { Delta, Live, PageHeader, Panel, PanelHead, clsx } from "../ui";
+import { Delta, Live, PageHeader, Panel, PanelHead, Segmented, clsx } from "../ui";
 
 export function ChartsView() {
   const state = useTerminalState();
@@ -26,6 +29,18 @@ export function ChartsView() {
   const rp = rpAny?.as_of && isoDateIST(rpAny.as_of) === isoDateIST(new Date(state.server_time)) && ap?.isToday ? rpAny : null;
   const cur = replanCurrent(rp);
   const ladder = useMemo(() => (cur ? replanLevels(cur) : levels), [cur, levels]);
+  const [mode, setMode] = useState<"live" | "simple">("live");
+  const [gcFail, setGcFail] = useState<string | null>(null);
+  const live = mode === "live" && !gcFail;
+  // chart layers: the engine's plan, the volume profile (POC / value area / HVN / LVN), liquidity (stops + OI walls)
+  const [layers, setLayers] = useState({ plan: true, volume: true, liquidity: true });
+  const flow = useFlowAnalysis(key, inst.chain, v.price);
+  const extra = useMemo(() => layerLines(flow, layers.volume, layers.liquidity), [flow, layers.volume, layers.liquidity]);
+  // with the volume / liquidity layers on, the plan keeps its setup lines and drops the generic engine levels
+  const planLines = useMemo(
+    () => (!layers.plan ? [] : layers.volume || layers.liquidity ? ladder.filter((l) => l.role !== "zone" || l.side) : ladder),
+    [ladder, layers],
+  );
   return (
     <>
       <PageHeader kicker="Charts" title={inst.name}>
@@ -51,10 +66,55 @@ export function ChartsView() {
           </button>
         ))}
       </div>
+      {inst.chain ? (
+        <TradeVerdict indexKey={inst.chain} label={INDEX_LABEL[inst.chain]} replan={rp} current={cur} plan={plan} className="mb-4" />
+      ) : null}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-5">
         <Panel>
           {inst.chain ? <ReplanStrip replan={rp} label={INDEX_LABEL[inst.chain]} /> : null}
-          <PriceChart key={key} instrumentKey={key} levels={levels} replan={rp} height={560} />
+          <div className="flex flex-wrap items-center gap-2 border-b border-line px-3.5 py-2 sm:px-4">
+            <Segmented
+              size="xs"
+              value={live ? "live" : "simple"}
+              onChange={(m) => {
+                setGcFail(null);
+                setMode(m);
+              }}
+              options={[
+                { value: "live", label: "Live chart" },
+                { value: "simple", label: "Simple chart" },
+              ]}
+            />
+            {live ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    ["plan", "Plan", "#e0a95b"],
+                    ["volume", "Volume · HVN", LAYER_COLOR.hvn],
+                    ["liquidity", "Liquidity · OI", LAYER_COLOR.buy],
+                  ] as const
+                ).map(([k, name, color]) => (
+                  <button
+                    key={k}
+                    onClick={() => setLayers((x) => ({ ...x, [k]: !x[k] }))}
+                    className={clsx(
+                      "press inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-2xs font-medium",
+                      layers[k] ? "border-line-strong text-ink" : "border-line text-dim",
+                    )}
+                  >
+                    <span className="size-2 rounded-full" style={{ background: layers[k] ? color : "transparent", border: `1px solid ${color}` }} />
+                    {name}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            {gcFail ? <span className="text-2xs text-dim">Live chart unavailable ({gcFail}) — showing the simple chart.</span> : null}
+          </div>
+          {live ? (
+            <GoChart key={key} instrumentKey={key} levels={planLines} extra={extra} replan={rp} height={620} onFail={setGcFail} />
+          ) : (
+            <PriceChart key={key} instrumentKey={key} levels={levels} replan={rp} height={560} />
+          )}
         </Panel>
         <Panel>
           <PanelHead
@@ -69,9 +129,16 @@ export function ChartsView() {
           )}
         </Panel>
       </div>
+      <div className="mt-4">
+        <FlowPanel a={flow} label={inst.name} hasChain={!!inst.chain} />
+      </div>
       <p className="mt-3 text-xs text-dim">
-        Pinch or scroll to zoom, drag to pan. Candles are raw prices (Yahoo Finance, NSE quotes ~15 min delayed); lines are your engine&apos;s plan levels. On NIFTY 50 / BANK NIFTY the live desk re-plans on every 15-min
-        break of structure (BOS) or change of character (CHoCH): earlier plans fade, the current one is bright. The website draws no levels of its own.
+        Live chart: GoCharting — pick any timeframe (1m to 1W), add indicators and draw your own lines from its toolbars; EMA 20 and VWAP load by default and bars refresh every 15 s while NSE
+        is open. Candles are raw prices (Yahoo Finance, which can run behind the exchange); index volume is the tracking ETF&apos;s (NIFTYBEES / BANKBEES). Layers: <b className="font-medium text-ink-2">Plan</b>{" "}
+        = your engine&apos;s levels (a side that fails the 1:2 check shows only as a faded &ldquo;no trade&rdquo; line); <b className="font-medium text-ink-2">Volume</b> = today&apos;s POC and value
+        area plus 5-day high-volume nodes (price stalls there) and thin zones (price moves fast through them); <b className="font-medium text-ink-2">Liquidity</b> = untaken swing highs/lows,
+        equal highs/lows and yesterday&apos;s high/low where stops rest, plus the option writers&apos; call and put walls. On NIFTY 50 / BANK NIFTY the plan re-draws on every 15-min break of
+        structure (BOS) or change of character (CHoCH).
       </p>
     </>
   );

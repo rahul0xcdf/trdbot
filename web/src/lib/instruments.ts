@@ -13,11 +13,13 @@ export interface Instrument {
   engineSector?: string; // key in snapshot.data.sectors
   chain?: "NIFTY" | "BANKNIFTY"; // option chain published by the engine
   decimals?: number;
+  /** tracking ETF whose volume stands in for the index's (Yahoo reports 0 volume for NSE indices) */
+  proxy?: string;
 }
 
 export const INDIA: Instrument[] = [
-  { key: "NIFTY", name: "NIFTY 50", yahoo: "^NSEI", group: "india", engineIndex: "NIFTY 50", chain: "NIFTY" },
-  { key: "BANKNIFTY", name: "BANK NIFTY", yahoo: "^NSEBANK", group: "india", engineIndex: "NIFTY BANK", chain: "BANKNIFTY" },
+  { key: "NIFTY", name: "NIFTY 50", yahoo: "^NSEI", group: "india", engineIndex: "NIFTY 50", chain: "NIFTY", proxy: "NIFTYBEES.NS" },
+  { key: "BANKNIFTY", name: "BANK NIFTY", yahoo: "^NSEBANK", group: "india", engineIndex: "NIFTY BANK", chain: "BANKNIFTY", proxy: "BANKBEES.NS" },
   { key: "SENSEX", name: "SENSEX", yahoo: "^BSESN", group: "india", engineIndex: "SENSEX" },
   { key: "FINNIFTY", name: "FINNIFTY", yahoo: "NIFTY_FIN_SERVICE.NS", group: "india", engineSector: "Financial Services" },
   { key: "INDIAVIX", name: "INDIA VIX", yahoo: "^INDIAVIX", group: "india", engineIndex: "INDIA VIX" },

@@ -60,31 +60,49 @@ export function useTerminalPolling(initial: TerminalState) {
 
 /* ── Raw market data (Yahoo) ─────────────────────────────────────────────── */
 
+/** Several panels poll the same URL (candles for the chart, the verdict, the flow read): share one request. */
+const shared = new Map<string, { at: number; p: Promise<unknown> }>();
+function fetchShared<T>(url: string, maxAgeMs: number): Promise<T> {
+  const hit = shared.get(url);
+  if (hit && Date.now() - hit.at < maxAgeMs) return hit.p as Promise<T>;
+  const p = fetch(url, { cache: "no-store" }).then((r) => {
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.json() as Promise<T>;
+  });
+  shared.set(url, { at: Date.now(), p });
+  p.catch(() => shared.delete(url));
+  return p;
+}
+
 function usePolled<T>(url: string | null, intervalMs: number) {
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(!!url);
   const [error, setError] = useState<string | null>(null);
-  const load = useCallback(async () => {
-    if (!url) return;
-    try {
-      const r = await fetch(url, { cache: "no-store" });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      setData((await r.json()) as T);
-      setError(null);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }, [url]);
+  const load = useCallback(
+    async (fresh = false) => {
+      if (!url) return;
+      if (fresh) shared.delete(url);
+      try {
+        setData(await fetchShared<T>(url, Math.min(10_000, intervalMs / 2)));
+        setError(null);
+      } catch (e) {
+        setError((e as Error).message);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [url, intervalMs],
+  );
   useEffect(() => {
     setLoading(!!url);
     load();
     if (!url) return;
-    const id = setInterval(load, intervalMs);
+    const id = setInterval(() => load(), intervalMs);
     return () => clearInterval(id);
   }, [url, intervalMs, load]);
-  return { data, loading, error, reload: load };
+  // an explicit reload (e.g. after saving settings) always goes to the server
+  const reload = useCallback(() => load(true), [load]);
+  return { data, loading, error, reload };
 }
 
 export function useQuotes(params: { group?: "india" | "global" | "all"; keys?: string[] }) {

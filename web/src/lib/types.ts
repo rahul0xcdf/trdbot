@@ -564,6 +564,8 @@ export interface CandleSeries {
   candles: Candle[];
   updated: string | null;
   source: string;
+  /** where `volume` comes from when it isn't the instrument's own (e.g. "NIFTYBEES volume (proxy)") */
+  volume_source?: string;
   demo?: boolean;
   error?: string;
 }

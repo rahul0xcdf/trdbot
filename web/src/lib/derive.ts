@@ -174,6 +174,21 @@ export function planLevels(plan: Plan | null | undefined): Level[] {
     const sc = plan[side];
     if (!sc || sc.entry == null) continue;
     const S = side === "bull" ? "Bull" : "Bear";
+    // The engine rejected this side (first target closer than 1:2): it is NOT a setup —
+    // show only where it would have triggered, faded, with the reason. Drawing its stop
+    // and targets made a 1:0.9 idea look like a trade (8 Dec 2026).
+    if (sc.rr_ok === false) {
+      const z = zoneAt(plan.zones, sc.entry);
+      if (z) used.add(z.price);
+      out.push({
+        price: sc.entry,
+        role: "zone",
+        label: `${S} side — no trade`,
+        names: [`${S}: no trade (R:R 1:${sc.rr1 ?? "?"})`, ...(sc.reason ? [sc.reason] : []), ...(z?.names ?? [])],
+        side,
+      });
+      continue;
+    }
     const add = (price: number | null | undefined, role: LevelRole, label: string, names: string[] = []) => {
       if (price == null) return;
       const z = zoneAt(plan.zones, price);
@@ -219,7 +234,18 @@ export function replanLevels(plan: Partial<ReplanVersion> | null | undefined): L
   const side = plan.side;
   const S = side === "bull" ? "Bull" : "Bear";
   const src = plan.source === "break" ? "structure break" : plan.source;
-  const why = [`live re-plan · ${src ?? ""}${plan.status === "no room" ? " · no trade: R:R < 1.5" : plan.status === "too late" ? " · after 2:45 PM" : plan.status === "entered" ? " · in trade" : ""}`];
+  const why = [`live re-plan · ${src ?? ""}${plan.status === "no room" ? " · no trade: R:R < 1:2" : plan.status === "too late" ? " · after 2:45 PM" : plan.status === "entered" ? " · in trade" : ""}`];
+  // no room / too late: not a setup — only the broken level, faded (same rule as planLevels)
+  if (plan.status === "no room" || plan.status === "too late")
+    return [
+      {
+        price: plan.trigger,
+        role: "zone",
+        label: `${S} break — no trade`,
+        names: [`${S}: no trade (${plan.status === "no room" ? "R:R < 1:2" : "after 2:45 PM"})`, ...(plan.note ? [plan.note] : [])],
+        side,
+      },
+    ];
   const out: Level[] = [{ price: plan.trigger, role: "trigger", label: `${S} trigger (live)`, names: why, side }];
   if (plan.stop != null) out.push({ price: plan.stop, role: "stop", label: `${S} stop (live)`, names: why, side });
   if (plan.t1 != null) out.push({ price: plan.t1, role: "target", label: `${S} T1 (live)`, names: why, side });
