@@ -7914,6 +7914,2524 @@
     "grade": "C",
     "lesson": "Flat — no edge played out."
    }
+  },
+  {
+   "id": "20261208-bb_squeeze-NIFTY-1",
+   "rr": 2,
+   "key": "NIFTY",
+   "pnl": {
+    "gross": -431.6,
+    "charges": 68.65,
+    "net": -500.25,
+    "r": -0.31
+   },
+   "why": [
+    "bands squeezed, then a close 26,028 below the lower band 26,047",
+    "textbook rules (no extra filters)",
+    "order flow +0.59"
+   ],
+   "date": "2026-12-08",
+   "exit": {
+    "t": "2026-12-08T13:14:04+05:30",
+    "spot": 26048.13,
+    "premium": 138.61,
+    "src": "stop order",
+    "reason": "stop-loss 26,048 hit"
+   },
+   "mark": {
+    "t": "2026-12-08T13:13:04+05:30",
+    "spot": 26009.55,
+    "premium": 148.05,
+    "src": "bid",
+    "pnl": 112.18
+   },
+   "risk": {
+    "budget": 942,
+    "rupees": 1612,
+    "spot_pts": 57.6,
+    "premium_pts": 23.78
+   },
+   "side": "bear",
+   "stop": {
+    "spot": 26048.13,
+    "premium": 121.47,
+    "hard_premium": 115.53,
+    "initial_spot": 26094.8
+   },
+   "zone": null,
+   "entry": {
+    "t": "2026-12-08T12:05:00+05:30",
+    "src": "ask",
+    "spot": 26037.2,
+    "premium": 145.25,
+    "signal_t": "2026-12-08T12:05:00+05:30"
+   },
+   "setup": "Squeeze break down",
+   "trail": "initial",
+   "events": [
+    {
+     "t": "2026-12-08T12:05:00+05:30",
+     "text": "BUY 65 × NIFTY 15 Dec 26,000 PE @ ₹145.25 (ask)"
+    },
+    {
+     "t": "2026-12-08T12:10:00+05:30",
+     "text": "stop trailed to 26,091"
+    },
+    {
+     "t": "2026-12-08T12:15:00+05:30",
+     "text": "stop trailed to 26,088"
+    },
+    {
+     "t": "2026-12-08T12:20:00+05:30",
+     "text": "stop trailed to 26,084"
+    },
+    {
+     "t": "2026-12-08T12:25:00+05:30",
+     "text": "stop trailed to 26,082"
+    },
+    {
+     "t": "2026-12-08T12:31:04+05:30",
+     "text": "stop trailed to 26,080"
+    },
+    {
+     "t": "2026-12-08T12:35:04+05:30",
+     "text": "stop trailed to 26,076"
+    },
+    {
+     "t": "2026-12-08T12:40:04+05:30",
+     "text": "stop trailed to 26,073"
+    },
+    {
+     "t": "2026-12-08T12:45:04+05:30",
+     "text": "stop trailed to 26,070"
+    },
+    {
+     "t": "2026-12-08T12:50:04+05:30",
+     "text": "stop trailed to 26,066"
+    },
+    {
+     "t": "2026-12-08T12:55:04+05:30",
+     "text": "stop trailed to 26,063"
+    },
+    {
+     "t": "2026-12-08T13:00:04+05:30",
+     "text": "stop trailed to 26,059"
+    },
+    {
+     "t": "2026-12-08T13:05:04+05:30",
+     "text": "stop trailed to 26,054"
+    },
+    {
+     "t": "2026-12-08T13:10:04+05:30",
+     "text": "stop trailed to 26,048"
+    },
+    {
+     "t": "2026-12-08T13:14:04+05:30",
+     "text": "SELL @ ₹138.61 (stop order) — stop-loss 26,048 hit"
+    }
+   ],
+   "option": {
+    "iv": 12.5,
+    "lot": 65,
+    "qty": 65,
+    "kind": "PE",
+    "name": "NIFTY 15 Dec 26,000 PE",
+    "delta": -0.44,
+    "label": "1 OTM",
+    "expiry": "2026-12-15",
+    "strike": 26000
+   },
+   "status": "closed",
+   "target": {
+    "note": "measured 2R",
+    "spot": 25922,
+    "premium": 201.43
+   },
+   "thesis": null,
+   "mae_pnl": -854.47,
+   "mfe_pnl": 773.91,
+   "mae_spot": 26076.95,
+   "mfe_spot": 25986.95,
+   "strategy": "bb_squeeze",
+   "trend_4h": "Range / transition",
+   "checked_t": "2026-12-08T13:13:00+05:30",
+   "managed_t": "2026-12-08 13:05:00+05:30",
+   "account_fit": {
+    "ok": true,
+    "why": "1 lot is the smallest trade: risks ₹1,612 (8.6% of equity) — above the ₹942 per-trade target, inside today's ₹1,884 loss room",
+    "min_lot": true
+   },
+   "strategy_name": "Bollinger squeeze breakout",
+   "strikes_tried": [
+    {
+     "iv": 12.1,
+     "oi": 38598,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot risks ₹1,943 > the ₹942 per-trade limit",
+     "cost": 12184,
+     "kind": "PE",
+     "delta": -0.53,
+     "label": "1 ITM",
+     "p_stop": 158.67,
+     "strike": 26100,
+     "volume": 144401,
+     "premium": 187.45,
+     "risk_rs": 1943,
+     "p_target": 253.94,
+     "over_risk": true
+    },
+    {
+     "iv": 12.3,
+     "oi": 7965,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot risks ₹1,774 > the ₹942 per-trade limit",
+     "cost": 10748,
+     "kind": "PE",
+     "delta": -0.48,
+     "label": "ATM",
+     "p_stop": 139.12,
+     "strike": 26050,
+     "volume": 46475,
+     "premium": 165.35,
+     "risk_rs": 1774,
+     "p_target": 226.62,
+     "over_risk": true
+    },
+    {
+     "iv": 12.5,
+     "oi": 76184,
+     "ok": true,
+     "src": "ask",
+     "why": "1 lot is the smallest trade: risks ₹1,612 (8.6% of equity) — above the ₹942 per-trade target, inside today's ₹1,884 loss room",
+     "cost": 9441,
+     "kind": "PE",
+     "delta": -0.44,
+     "label": "1 OTM",
+     "p_stop": 121.47,
+     "strike": 26000,
+     "volume": 261202,
+     "min_lot": true,
+     "premium": 145.25,
+     "risk_rs": 1612,
+     "p_target": 201.43,
+     "over_risk": true
+    }
+   ],
+   "result": "loss",
+   "grade": {
+    "grade": "D",
+    "lesson": "Loss within plan — price first went 0.9R our way, so the read wasn't wrong; the move just didn't extend."
+   }
+  },
+  {
+   "id": "20261208-cpr-NIFTY-1",
+   "rr": 2,
+   "key": "NIFTY",
+   "pnl": {
+    "gross": 1920.75,
+    "charges": 89.64,
+    "net": 1831.11,
+    "r": 0.33
+   },
+   "why": [
+    "narrow CPR (0.20%) → trending-day setup",
+    "15-min close 25,940 above TC 25,819",
+    "textbook rules (no extra filters)",
+    "order flow +0.53"
+   ],
+   "date": "2026-12-08",
+   "exit": {
+    "t": "2026-12-08T15:15:04+05:30",
+    "spot": 25939.4,
+    "premium": 282.35,
+    "src": "bid",
+    "reason": "time exit — square-off at 15:15"
+   },
+   "mark": {
+    "t": "2026-12-08T15:15:04+05:30",
+    "spot": 25939.4,
+    "premium": 282.35,
+    "src": "bid",
+    "pnl": 1831.11
+   },
+   "risk": {
+    "budget": 1184,
+    "rupees": 5618,
+    "spot_pts": 174.22,
+    "premium_pts": 85.26
+   },
+   "side": "bull",
+   "stop": {
+    "spot": 25761.28,
+    "premium": 167.54,
+    "hard_premium": 146.22,
+    "initial_spot": 25761.28
+   },
+   "zone": null,
+   "entry": {
+    "t": "2026-12-08T09:30:00+05:30",
+    "src": "ask",
+    "spot": 25935.5,
+    "premium": 252.8,
+    "signal_t": "2026-12-08T09:30:00+05:30"
+   },
+   "setup": "CPR breakout",
+   "trail": "initial",
+   "events": [
+    {
+     "t": "2026-12-08T09:30:00+05:30",
+     "text": "BUY 65 × NIFTY 15 Dec 25,900 CE @ ₹252.80 (ask)"
+    },
+    {
+     "t": "2026-12-08T15:15:04+05:30",
+     "text": "SELL @ ₹282.35 (bid) — time exit — square-off at 15:15"
+    }
+   ],
+   "option": {
+    "iv": 15.3,
+    "lot": 65,
+    "qty": 65,
+    "kind": "CE",
+    "name": "NIFTY 15 Dec 25,900 CE",
+    "delta": 0.55,
+    "label": "1 ITM",
+    "expiry": "2026-12-15",
+    "strike": 25900
+   },
+   "status": "closed",
+   "target": {
+    "note": "measured 2R",
+    "spot": 26283.94,
+    "premium": 485.49
+   },
+   "thesis": null,
+   "mae_pnl": -264.37,
+   "mfe_pnl": 10060.57,
+   "mae_spot": 25912.15,
+   "mfe_spot": 26142.05,
+   "strategy": "cpr",
+   "trend_4h": "Range / transition",
+   "checked_t": "2026-12-08T15:14:00+05:30",
+   "managed_t": "2026-12-08 15:10:00+05:30",
+   "account_fit": {
+    "ok": false,
+    "why": "1 lot risks ₹5,209 > the ₹1,184 per-trade limit; even the smallest (₹4,795) is over today's ₹2,367 loss room"
+   },
+   "strategy_name": "CPR breakout (narrow days)",
+   "strikes_tried": [
+    {
+     "iv": 15.3,
+     "oi": 31154,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot risks ₹5,618 > the ₹1,184 per-trade limit",
+     "cost": 16432,
+     "kind": "CE",
+     "delta": 0.55,
+     "label": "1 ITM",
+     "p_stop": 167.54,
+     "strike": 25900,
+     "volume": 34197,
+     "premium": 252.8,
+     "risk_rs": 5618,
+     "p_target": 485.49,
+     "over_risk": true
+    },
+    {
+     "iv": 15.2,
+     "oi": 10118,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot risks ₹5,209 > the ₹1,184 per-trade limit",
+     "cost": 14635,
+     "kind": "CE",
+     "delta": 0.52,
+     "label": "ATM",
+     "p_stop": 146.12,
+     "strike": 25950,
+     "volume": 12901,
+     "premium": 225.15,
+     "risk_rs": 5209,
+     "p_target": 446.66,
+     "over_risk": true
+    },
+    {
+     "iv": 15,
+     "oi": 49746,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot risks ₹4,795 > the ₹1,184 per-trade limit",
+     "cost": 12857,
+     "kind": "CE",
+     "delta": 0.48,
+     "label": "1 OTM",
+     "p_stop": 125.08,
+     "strike": 26000,
+     "volume": 39914,
+     "premium": 197.8,
+     "risk_rs": 4795,
+     "p_target": 407.91,
+     "over_risk": true
+    },
+    {
+     "iv": 15.3,
+     "oi": 31154,
+     "ok": true,
+     "src": "ask",
+     "why": "fits risk and capital",
+     "cost": 16432,
+     "kind": "CE",
+     "delta": 0.55,
+     "label": "1 ITM (1-lot record)",
+     "p_stop": 167.54,
+     "strike": 25900,
+     "volume": 34197,
+     "premium": 252.8,
+     "risk_rs": 5618,
+     "p_target": 485.49
+    }
+   ],
+   "result": "win",
+   "grade": {
+    "grade": "B",
+    "lesson": "Profitable but cut short — it exited before the full target."
+   }
+  },
+  {
+   "id": "20261208-ema_cross-BANKNIFTY-1",
+   "rr": 2,
+   "key": "BANKNIFTY",
+   "pnl": {
+    "r": 1.93,
+    "net": 3394.34,
+    "gross": 3511.8,
+    "charges": 117.46
+   },
+   "why": [
+    "EMA9 64,462 crossed below EMA21 64,463",
+    "textbook rules (no extra filters)",
+    "order flow +0.36"
+   ],
+   "date": "2026-12-08",
+   "exit": {
+    "t": "2026-12-08T12:09:00+05:30",
+    "src": "limit",
+    "spot": 64181.89,
+    "reason": "target 64,182 hit",
+    "premium": 1014.76
+   },
+   "mark": {
+    "t": "2026-12-08T12:08:00+05:30",
+    "pnl": 2254.73,
+    "src": "bid",
+    "spot": 64232.6,
+    "premium": 976.7
+   },
+   "risk": {
+    "budget": 1000,
+    "rupees": 1759,
+    "spot_pts": 119.88,
+    "premium_pts": 55.04
+   },
+   "side": "bear",
+   "stop": {
+    "spot": 64541.53,
+    "premium": 842.66,
+    "hard_premium": 828.9,
+    "initial_spot": 64541.53
+   },
+   "zone": null,
+   "entry": {
+    "t": "2026-12-08T11:50:00+05:30",
+    "src": "ask",
+    "spot": 64421.65,
+    "premium": 897.7,
+    "signal_t": "2026-12-08T11:50:00+05:30"
+   },
+   "grade": {
+    "grade": "A",
+    "lesson": "Worked as planned — the target was a real level and the trend carried price to it."
+   },
+   "setup": "EMA 9 crossed below 21",
+   "trail": "initial",
+   "events": [
+    {
+     "t": "2026-12-08T11:50:00+05:30",
+     "text": "BUY 30 × BANKNIFTY 29 Dec 64,500 PE @ ₹897.70 (ask)"
+    },
+    {
+     "t": "2026-12-08T12:09:00+05:30",
+     "text": "SELL @ ₹1,014.76 (limit) — target 64,182 hit"
+    }
+   ],
+   "option": {
+    "iv": 15.9,
+    "lot": 30,
+    "qty": 30,
+    "kind": "PE",
+    "name": "BANKNIFTY 29 Dec 64,500 PE",
+    "delta": -0.47,
+    "label": "1 ITM",
+    "expiry": "2026-12-29",
+    "strike": 64500
+   },
+   "result": "win",
+   "status": "closed",
+   "target": {
+    "note": "measured 2R",
+    "spot": 64181.89,
+    "premium": 1014.76
+   },
+   "thesis": null,
+   "mae_pnl": 0,
+   "mfe_pnl": 2557.15,
+   "mae_spot": 64421.65,
+   "mfe_spot": 64179.3,
+   "strategy": "ema_cross",
+   "trend_4h": "Uptrend",
+   "checked_t": "2026-12-08T12:08:00+05:30",
+   "managed_t": "2026-12-08 12:00:00+05:30",
+   "account_fit": {
+    "ok": false,
+    "why": "1 lot costs ₹25,671 > 80% of equity (₹16,000)"
+   },
+   "strategy_name": "EMA 9/21 crossover",
+   "strikes_tried": [
+    {
+     "iv": 15.9,
+     "oi": 13012,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot costs ₹26,931 > 80% of equity (₹16,000)",
+     "cost": 26931,
+     "kind": "PE",
+     "delta": -0.47,
+     "label": "1 ITM",
+     "p_stop": 842.66,
+     "strike": 64500,
+     "volume": 39596,
+     "premium": 897.7,
+     "risk_rs": 1759,
+     "p_target": 1014.76
+    },
+    {
+     "iv": 15.9,
+     "oi": 3912,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot costs ₹25,671 > 80% of equity (₹16,000)",
+     "cost": 25671,
+     "kind": "PE",
+     "delta": -0.45,
+     "label": "ATM",
+     "p_stop": 802.56,
+     "strike": 64400,
+     "volume": 10969,
+     "premium": 855.7,
+     "risk_rs": 1699,
+     "p_target": 968.89
+    },
+    {
+     "iv": 16,
+     "oi": 3394,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot costs ₹24,382 > 80% of equity (₹16,000)",
+     "cost": 24382,
+     "kind": "PE",
+     "delta": -0.44,
+     "label": "1 OTM",
+     "p_stop": 761.5,
+     "strike": 64300,
+     "volume": 6843,
+     "premium": 812.75,
+     "risk_rs": 1639,
+     "p_target": 922.12
+    },
+    {
+     "iv": 15.9,
+     "oi": 13012,
+     "ok": true,
+     "src": "ask",
+     "why": "fits risk and capital",
+     "cost": 26931,
+     "kind": "PE",
+     "delta": -0.47,
+     "label": "1 ITM (1-lot record)",
+     "p_stop": 842.66,
+     "strike": 64500,
+     "volume": 39596,
+     "premium": 897.7,
+     "risk_rs": 1759,
+     "p_target": 1014.76
+    }
+   ]
+  },
+  {
+   "id": "20261208-ema_cross-NIFTY-2",
+   "rr": 2,
+   "key": "NIFTY",
+   "pnl": {
+    "gross": 2099.5,
+    "charges": 79.93,
+    "net": 2019.57,
+    "r": 0.74
+   },
+   "why": [
+    "EMA9 26,061 crossed below EMA21 26,061",
+    "textbook rules (no extra filters)",
+    "order flow +0.44"
+   ],
+   "date": "2026-12-08",
+   "exit": {
+    "t": "2026-12-08T15:15:04+05:30",
+    "spot": 25939.4,
+    "premium": 219.55,
+    "src": "bid",
+    "reason": "time exit — square-off at 15:15"
+   },
+   "mark": {
+    "t": "2026-12-08T15:15:04+05:30",
+    "spot": 25939.4,
+    "premium": 219.55,
+    "src": "bid",
+    "pnl": 2019.57
+   },
+   "risk": {
+    "budget": 1000,
+    "rupees": 2715,
+    "spot_pts": 82.71,
+    "premium_pts": 40.68
+   },
+   "side": "bear",
+   "stop": {
+    "spot": 26116.06,
+    "premium": 146.57,
+    "hard_premium": 136.4,
+    "initial_spot": 26116.06
+   },
+   "zone": null,
+   "entry": {
+    "t": "2026-12-08T12:15:00+05:30",
+    "src": "ask",
+    "spot": 26033.35,
+    "premium": 187.25,
+    "signal_t": "2026-12-08T12:15:00+05:30"
+   },
+   "setup": "EMA 9 crossed below 21",
+   "trail": "initial",
+   "events": [
+    {
+     "t": "2026-12-08T12:15:00+05:30",
+     "text": "BUY 65 × NIFTY 15 Dec 26,100 PE @ ₹187.25 (ask)"
+    },
+    {
+     "t": "2026-12-08T15:15:04+05:30",
+     "text": "SELL @ ₹219.55 (bid) — time exit — square-off at 15:15"
+    }
+   ],
+   "option": {
+    "iv": 12.1,
+    "lot": 65,
+    "qty": 65,
+    "kind": "PE",
+    "name": "NIFTY 15 Dec 26,100 PE",
+    "delta": -0.53,
+    "label": "1 ITM",
+    "expiry": "2026-12-15",
+    "strike": 26100
+   },
+   "status": "closed",
+   "target": {
+    "note": "measured 2R",
+    "spot": 25867.93,
+    "premium": 286.97
+   },
+   "thesis": null,
+   "mae_pnl": -1049.05,
+   "mfe_pnl": 2402.33,
+   "mae_spot": 26076.95,
+   "mfe_spot": 25912.15,
+   "strategy": "ema_cross",
+   "trend_4h": "Range / transition",
+   "checked_t": "2026-12-08T15:14:00+05:30",
+   "managed_t": "2026-12-08 15:10:00+05:30",
+   "account_fit": {
+    "ok": false,
+    "why": "1 lot risks ₹2,473 > the ₹1,000 per-trade limit; even the smallest (₹2,244) is over today's ₹2,000 loss room"
+   },
+   "strategy_name": "EMA 9/21 crossover",
+   "strikes_tried": [
+    {
+     "iv": 12.1,
+     "oi": 36309,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot risks ₹2,715 > the ₹1,000 per-trade limit",
+     "cost": 12171,
+     "kind": "PE",
+     "delta": -0.53,
+     "label": "1 ITM",
+     "p_stop": 146.57,
+     "strike": 26100,
+     "volume": 161629,
+     "premium": 187.25,
+     "risk_rs": 2715,
+     "p_target": 286.97,
+     "over_risk": true
+    },
+    {
+     "iv": 12.2,
+     "oi": 7560,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot risks ₹2,473 > the ₹1,000 per-trade limit",
+     "cost": 10744,
+     "kind": "PE",
+     "delta": -0.48,
+     "label": "ATM",
+     "p_stop": 128.29,
+     "strike": 26050,
+     "volume": 52514,
+     "premium": 165.3,
+     "risk_rs": 2473,
+     "p_target": 257.57,
+     "over_risk": true
+    },
+    {
+     "iv": 12.5,
+     "oi": 73938,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot risks ₹2,244 > the ₹1,000 per-trade limit",
+     "cost": 9425,
+     "kind": "PE",
+     "delta": -0.44,
+     "label": "1 OTM",
+     "p_stop": 111.48,
+     "strike": 26000,
+     "volume": 284576,
+     "premium": 145,
+     "risk_rs": 2244,
+     "p_target": 229.87,
+     "over_risk": true
+    },
+    {
+     "iv": 12.1,
+     "oi": 36309,
+     "ok": true,
+     "src": "ask",
+     "why": "fits risk and capital",
+     "cost": 12171,
+     "kind": "PE",
+     "delta": -0.53,
+     "label": "1 ITM (1-lot record)",
+     "p_stop": 146.57,
+     "strike": 26100,
+     "volume": 161629,
+     "premium": 187.25,
+     "risk_rs": 2715,
+     "p_target": 286.97
+    }
+   ],
+   "result": "win",
+   "grade": {
+    "grade": "B",
+    "lesson": "Profitable but cut short — it exited before the full target."
+   }
+  },
+  {
+   "id": "20261208-orb15-BANKNIFTY-2",
+   "rr": 2,
+   "key": "BANKNIFTY",
+   "pnl": {
+    "r": -1.33,
+    "net": -1492.45,
+    "gross": -1359.9,
+    "charges": 132.55
+   },
+   "why": [
+    "5-min close 64,625 above the 15-min opening-range high 64,624",
+    "textbook rules (no extra filters)",
+    "order flow +0.78"
+   ],
+   "date": "2026-12-08",
+   "exit": {
+    "t": "2026-12-08T10:35:00+05:30",
+    "src": "stop order",
+    "spot": 64564.97,
+    "reason": "stop-loss 64,565 hit",
+    "premium": 1197.47
+   },
+   "mark": {
+    "t": "2026-12-08T10:34:00+05:30",
+    "pnl": -129.17,
+    "src": "bid",
+    "spot": 64647.45,
+    "premium": 1243
+   },
+   "risk": {
+    "budget": 1212,
+    "rupees": 1124,
+    "spot_pts": 59.33,
+    "premium_pts": 33.02
+   },
+   "side": "bull",
+   "stop": {
+    "spot": 64564.97,
+    "premium": 1209.78,
+    "hard_premium": 1201.53,
+    "initial_spot": 64564.97
+   },
+   "zone": null,
+   "entry": {
+    "t": "2026-12-08T10:25:00+05:30",
+    "src": "ask",
+    "spot": 64624.3,
+    "premium": 1242.8,
+    "signal_t": "2026-12-08T10:25:00+05:30"
+   },
+   "grade": {
+    "grade": "F",
+    "lesson": "Loss larger than planned — slippage / premium decay beyond the stop. Check the fill."
+   },
+   "setup": "ORB breakout",
+   "trail": "initial",
+   "events": [
+    {
+     "t": "2026-12-08T10:25:00+05:30",
+     "text": "BUY 30 × BANKNIFTY 29 Dec 64,500 CE @ ₹1,242.80 (ask)"
+    },
+    {
+     "t": "2026-12-08T10:35:00+05:30",
+     "text": "SELL @ ₹1,197.47 (stop order) — stop-loss 64,565 hit"
+    }
+   ],
+   "option": {
+    "iv": 16.8,
+    "lot": 30,
+    "qty": 30,
+    "kind": "CE",
+    "name": "BANKNIFTY 29 Dec 64,500 CE",
+    "delta": 0.56,
+    "label": "1 ITM",
+    "expiry": "2026-12-29",
+    "strike": 64500
+   },
+   "result": "loss",
+   "status": "closed",
+   "target": {
+    "note": "measured 2R",
+    "spot": 64742.96,
+    "premium": 1310.43
+   },
+   "thesis": null,
+   "mae_pnl": -129.17,
+   "mfe_pnl": 995.18,
+   "mae_spot": 64549.35,
+   "mfe_spot": 64706.6,
+   "strategy": "orb15",
+   "trend_4h": "Uptrend",
+   "checked_t": "2026-12-08T10:34:00+05:30",
+   "managed_t": "2026-12-08 10:25:00+05:30",
+   "account_fit": {
+    "ok": false,
+    "why": "1 lot costs ₹35,631 > 80% of equity (₹19,389)"
+   },
+   "strategy_name": "ORB 15-min breakout",
+   "strikes_tried": [
+    {
+     "iv": 16.8,
+     "oi": 17252,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot costs ₹37,284 > 80% of equity (₹19,389)",
+     "cost": 37284,
+     "kind": "CE",
+     "delta": 0.56,
+     "label": "1 ITM",
+     "p_stop": 1209.78,
+     "strike": 64500,
+     "volume": 35011,
+     "premium": 1242.8,
+     "risk_rs": 1124,
+     "p_target": 1310.43
+    },
+    {
+     "iv": 16.8,
+     "oi": 6690,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot costs ₹35,631 > 80% of equity (₹19,389)",
+     "cost": 35631,
+     "kind": "CE",
+     "delta": 0.55,
+     "label": "ATM",
+     "p_stop": 1155.57,
+     "strike": 64600,
+     "volume": 17456,
+     "premium": 1187.7,
+     "risk_rs": 1093,
+     "p_target": 1253.56
+    },
+    {
+     "iv": 16.8,
+     "oi": 4098,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot costs ₹33,950 > 80% of equity (₹19,389)",
+     "cost": 33950,
+     "kind": "CE",
+     "delta": 0.53,
+     "label": "1 OTM",
+     "p_stop": 1100.42,
+     "strike": 64700,
+     "volume": 9123,
+     "premium": 1131.65,
+     "risk_rs": 1062,
+     "p_target": 1195.71
+    },
+    {
+     "iv": 16.8,
+     "oi": 17252,
+     "ok": true,
+     "src": "ask",
+     "why": "fits risk and capital",
+     "cost": 37284,
+     "kind": "CE",
+     "delta": 0.56,
+     "label": "1 ITM (1-lot record)",
+     "p_stop": 1209.78,
+     "strike": 64500,
+     "volume": 35011,
+     "premium": 1242.8,
+     "risk_rs": 1124,
+     "p_target": 1310.43
+    }
+   ]
+  },
+  {
+   "id": "20261208-orb15-NIFTY-1",
+   "rr": 2,
+   "key": "NIFTY",
+   "pnl": {
+    "r": 1.68,
+    "net": 1157.48,
+    "gross": 1247.35,
+    "charges": 89.87
+   },
+   "why": [
+    "5-min close 25,958 above the 15-min opening-range high 25,944",
+    "textbook rules (no extra filters)",
+    "order flow +0.53"
+   ],
+   "date": "2026-12-08",
+   "exit": {
+    "t": "2026-12-08T09:47:00+05:30",
+    "src": "limit",
+    "spot": 25977.53,
+    "reason": "target 25,978 hit",
+    "premium": 281.89
+   },
+   "mark": {
+    "t": "2026-12-08T09:46:00+05:30",
+    "pnl": 382.87,
+    "src": "bid",
+    "spot": 25968.95,
+    "premium": 269.95
+   },
+   "risk": {
+    "budget": 1154,
+    "rupees": 690,
+    "spot_pts": 16.84,
+    "premium_pts": 9.29
+   },
+   "side": "bull",
+   "stop": {
+    "spot": 25927.01,
+    "premium": 253.41,
+    "hard_premium": 251.09,
+    "initial_spot": 25927.01
+   },
+   "zone": null,
+   "entry": {
+    "t": "2026-12-08T09:35:00+05:30",
+    "src": "ask",
+    "spot": 25943.85,
+    "premium": 262.7,
+    "signal_t": "2026-12-08T09:35:00+05:30"
+   },
+   "grade": {
+    "grade": "A",
+    "lesson": "Worked as planned — the target was a real level and the trend carried price to it."
+   },
+   "setup": "ORB breakout",
+   "trail": "initial",
+   "events": [
+    {
+     "t": "2026-12-08T09:35:00+05:30",
+     "text": "BUY 65 × NIFTY 15 Dec 25,900 CE @ ₹262.70 (ask)"
+    },
+    {
+     "t": "2026-12-08T09:47:00+05:30",
+     "text": "SELL @ ₹281.89 (limit) — target 25,978 hit"
+    }
+   ],
+   "option": {
+    "iv": 15.2,
+    "lot": 65,
+    "qty": 65,
+    "kind": "CE",
+    "name": "NIFTY 15 Dec 25,900 CE",
+    "delta": 0.56,
+    "label": "1 ITM",
+    "expiry": "2026-12-15",
+    "strike": 25900
+   },
+   "result": "win",
+   "status": "closed",
+   "target": {
+    "note": "measured 2R",
+    "spot": 25977.53,
+    "premium": 281.89
+   },
+   "thesis": null,
+   "mae_pnl": -366.45,
+   "mfe_pnl": 382.87,
+   "mae_spot": 25942.3,
+   "mfe_spot": 25977.9,
+   "strategy": "orb15",
+   "trend_4h": "Range / transition",
+   "checked_t": "2026-12-08T09:46:00+05:30",
+   "managed_t": "2026-12-08 09:40:00+05:30",
+   "account_fit": {
+    "ok": true,
+    "why": "fits your capital and risk limits",
+    "min_lot": false
+   },
+   "strategy_name": "ORB 15-min breakout",
+   "strikes_tried": [
+    {
+     "iv": 15.2,
+     "oi": 31273,
+     "ok": true,
+     "src": "ask",
+     "why": "fits risk and capital",
+     "cost": 17076,
+     "kind": "CE",
+     "delta": 0.56,
+     "label": "1 ITM",
+     "p_stop": 253.41,
+     "strike": 25900,
+     "volume": 42124,
+     "premium": 262.7,
+     "risk_rs": 690,
+     "p_target": 281.89
+    }
+   ]
+  },
+  {
+   "id": "20261208-pdhl-BANKNIFTY-2",
+   "rr": 2,
+   "key": "BANKNIFTY",
+   "pnl": {
+    "r": -1.23,
+    "net": -1983.31,
+    "gross": -1849.2,
+    "charges": 134.11
+   },
+   "why": [
+    "15-min close 64,624 above yesterday's high 64,276",
+    "textbook rules (no extra filters)",
+    "order flow +0.69"
+   ],
+   "date": "2026-12-08",
+   "exit": {
+    "t": "2026-12-08T10:35:00+05:30",
+    "src": "stop order",
+    "spot": 64553.22,
+    "reason": "stop-loss 64,553 hit",
+    "premium": 1216.41
+   },
+   "mark": {
+    "t": "2026-12-08T10:34:00+05:30",
+    "pnl": -1187.14,
+    "src": "bid",
+    "spot": 64647.45,
+    "premium": 1243
+   },
+   "risk": {
+    "budget": 1216,
+    "rupees": 1612,
+    "spot_pts": 88.33,
+    "premium_pts": 49.24
+   },
+   "side": "bull",
+   "stop": {
+    "spot": 64553.22,
+    "premium": 1228.81,
+    "hard_premium": 1216.5,
+    "initial_spot": 64553.22
+   },
+   "zone": null,
+   "entry": {
+    "t": "2026-12-08T10:30:00+05:30",
+    "src": "ask",
+    "spot": 64641.55,
+    "premium": 1278.05,
+    "signal_t": "2026-12-08T10:30:00+05:30"
+   },
+   "grade": {
+    "grade": "F",
+    "lesson": "Loss larger than planned — slippage / premium decay beyond the stop. Check the fill."
+   },
+   "setup": "PDH breakout",
+   "trail": "initial",
+   "events": [
+    {
+     "t": "2026-12-08T10:30:00+05:30",
+     "text": "BUY 30 × BANKNIFTY 29 Dec 64,500 CE @ ₹1,278.05 (ask)"
+    },
+    {
+     "t": "2026-12-08T10:35:00+05:30",
+     "text": "SELL @ ₹1,216.41 (stop order) — stop-loss 64,553 hit"
+    }
+   ],
+   "option": {
+    "iv": 16.6,
+    "lot": 30,
+    "qty": 30,
+    "kind": "CE",
+    "name": "BANKNIFTY 29 Dec 64,500 CE",
+    "delta": 0.56,
+    "label": "1 ITM",
+    "expiry": "2026-12-29",
+    "strike": 64500
+   },
+   "result": "loss",
+   "status": "closed",
+   "target": {
+    "note": "measured 2R",
+    "spot": 64818.21,
+    "premium": 1380.07
+   },
+   "thesis": null,
+   "mae_pnl": -1187.14,
+   "mfe_pnl": 0,
+   "mae_spot": 64549.35,
+   "mfe_spot": 64663.9,
+   "strategy": "pdhl",
+   "trend_4h": "Uptrend",
+   "checked_t": "2026-12-08T10:34:00+05:30",
+   "account_fit": {
+    "ok": false,
+    "why": "1 lot costs ₹36,668 > 80% of equity (₹19,451)"
+   },
+   "strategy_name": "Previous-day high/low breakout",
+   "strikes_tried": [
+    {
+     "iv": 16.6,
+     "oi": 16449,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot costs ₹38,342 > 80% of equity (₹19,451)",
+     "cost": 38342,
+     "kind": "CE",
+     "delta": 0.56,
+     "label": "1 ITM",
+     "p_stop": 1228.81,
+     "strike": 64500,
+     "volume": 37479,
+     "premium": 1278.05,
+     "risk_rs": 1612,
+     "p_target": 1380.07
+    },
+    {
+     "iv": 16.7,
+     "oi": 6356,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot costs ₹36,668 > 80% of equity (₹19,451)",
+     "cost": 36668,
+     "kind": "CE",
+     "delta": 0.55,
+     "label": "ATM",
+     "p_stop": 1174.36,
+     "strike": 64600,
+     "volume": 18959,
+     "premium": 1222.25,
+     "risk_rs": 1568,
+     "p_target": 1321.59
+    },
+    {
+     "iv": 16.6,
+     "oi": 4221,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot costs ₹34,974 > 80% of equity (₹19,451)",
+     "cost": 34974,
+     "kind": "CE",
+     "delta": 0.53,
+     "label": "1 OTM",
+     "p_stop": 1119.26,
+     "strike": 64700,
+     "volume": 10346,
+     "premium": 1165.8,
+     "risk_rs": 1523,
+     "p_target": 1262.49
+    },
+    {
+     "iv": 16.6,
+     "oi": 16449,
+     "ok": true,
+     "src": "ask",
+     "why": "fits risk and capital",
+     "cost": 38342,
+     "kind": "CE",
+     "delta": 0.56,
+     "label": "1 ITM (1-lot record)",
+     "p_stop": 1228.81,
+     "strike": 64500,
+     "volume": 37479,
+     "premium": 1278.05,
+     "risk_rs": 1612,
+     "p_target": 1380.07
+    }
+   ]
+  },
+  {
+   "id": "20261208-pdhl-NIFTY-1",
+   "rr": 2,
+   "key": "NIFTY",
+   "pnl": {
+    "r": 2.18,
+    "net": 4313.9,
+    "gross": 4399.85,
+    "charges": 85.95
+   },
+   "why": [
+    "15-min close 25,940 above yesterday's high 25,856",
+    "textbook rules (no extra filters)",
+    "order flow +0.53"
+   ],
+   "date": "2026-12-08",
+   "exit": {
+    "t": "2026-12-08T10:22:00+05:30",
+    "src": "limit",
+    "spot": 26064.08,
+    "reason": "target 26,064 hit",
+    "premium": 265.49
+   },
+   "mark": {
+    "t": "2026-12-08T10:21:00+05:30",
+    "pnl": 4113.43,
+    "src": "bid",
+    "spot": 26049.95,
+    "premium": 262.4
+   },
+   "risk": {
+    "budget": 1000,
+    "rupees": 1982,
+    "spot_pts": 64.29,
+    "premium_pts": 29.36
+   },
+   "side": "bull",
+   "stop": {
+    "spot": 25871.21,
+    "premium": 168.44,
+    "hard_premium": 161.1,
+    "initial_spot": 25871.21
+   },
+   "zone": null,
+   "entry": {
+    "t": "2026-12-08T09:30:00+05:30",
+    "src": "ask",
+    "spot": 25935.5,
+    "premium": 197.8,
+    "signal_t": "2026-12-08T09:30:00+05:30"
+   },
+   "grade": {
+    "grade": "A",
+    "lesson": "Worked as planned — the target was a real level and the trend carried price to it."
+   },
+   "setup": "PDH breakout",
+   "trail": "initial",
+   "events": [
+    {
+     "t": "2026-12-08T09:30:00+05:30",
+     "text": "BUY 65 × NIFTY 15 Dec 26,000 CE @ ₹197.80 (ask)"
+    },
+    {
+     "t": "2026-12-08T10:22:00+05:30",
+     "text": "SELL @ ₹265.49 (limit) — target 26,064 hit"
+    }
+   ],
+   "option": {
+    "iv": 15,
+    "lot": 65,
+    "qty": 65,
+    "kind": "CE",
+    "name": "NIFTY 15 Dec 26,000 CE",
+    "delta": 0.48,
+    "label": "1 OTM",
+    "expiry": "2026-12-15",
+    "strike": 26000
+   },
+   "result": "win",
+   "status": "closed",
+   "target": {
+    "note": "measured 2R",
+    "spot": 26064.08,
+    "premium": 265.49
+   },
+   "thesis": null,
+   "mae_pnl": -246.21,
+   "mfe_pnl": 4194.52,
+   "mae_spot": 25932.2,
+   "mfe_spot": 26071.25,
+   "strategy": "pdhl",
+   "trend_4h": "Range / transition",
+   "checked_t": "2026-12-08T10:21:00+05:30",
+   "managed_t": "2026-12-08 10:15:00+05:30",
+   "account_fit": {
+    "ok": true,
+    "why": "1 lot is the smallest trade: risks ₹1,982 (9.9% of equity) — above the ₹1,000 per-trade target, inside today's ₹2,000 loss room",
+    "min_lot": true
+   },
+   "strategy_name": "Previous-day high/low breakout",
+   "strikes_tried": [
+    {
+     "iv": 15.3,
+     "oi": 31154,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot costs ₹16,432 > 80% of equity (₹16,000)",
+     "cost": 16432,
+     "kind": "CE",
+     "delta": 0.55,
+     "label": "1 ITM",
+     "p_stop": 218.81,
+     "strike": 25900,
+     "volume": 34197,
+     "premium": 252.8,
+     "risk_rs": 2291,
+     "p_target": 329.5
+    },
+    {
+     "iv": 15.2,
+     "oi": 10118,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot risks ₹2,138 > the ₹1,000 per-trade limit",
+     "cost": 14635,
+     "kind": "CE",
+     "delta": 0.52,
+     "label": "ATM",
+     "p_stop": 193.46,
+     "strike": 25950,
+     "volume": 12901,
+     "premium": 225.15,
+     "risk_rs": 2138,
+     "p_target": 297.39,
+     "over_risk": true
+    },
+    {
+     "iv": 15,
+     "oi": 49746,
+     "ok": true,
+     "src": "ask",
+     "why": "1 lot is the smallest trade: risks ₹1,982 (9.9% of equity) — above the ₹1,000 per-trade target, inside today's ₹2,000 loss room",
+     "cost": 12857,
+     "kind": "CE",
+     "delta": 0.48,
+     "label": "1 OTM",
+     "p_stop": 168.44,
+     "strike": 26000,
+     "volume": 39914,
+     "min_lot": true,
+     "premium": 197.8,
+     "risk_rs": 1982,
+     "p_target": 265.49,
+     "over_risk": true
+    }
+   ]
+  },
+  {
+   "id": "20261208-replan-NIFTY-1",
+   "rr": 2.66,
+   "key": "NIFTY",
+   "pnl": {
+    "r": -1.09,
+    "net": -1603.39,
+    "gross": -1526.85,
+    "charges": 76.54
+   },
+   "why": [
+    "BOS up: 15-min close above 26,129",
+    "retest of 26,129 held — 5-min close back above it, above VWAP",
+    "T1 26,214 (stop to cost there), T2 26,256",
+    "textbook rules (no extra filters)",
+    "order flow +0.88"
+   ],
+   "date": "2026-12-08",
+   "exit": {
+    "t": "2026-12-08T11:53:00+05:30",
+    "src": "stop order",
+    "spot": 26087.13,
+    "reason": "stop-loss 26,087 hit",
+    "premium": 186.91
+   },
+   "mark": {
+    "t": "2026-12-08T11:52:00+05:30",
+    "pnl": -1231,
+    "src": "bid",
+    "spot": 26108.85,
+    "premium": 192.65
+   },
+   "risk": {
+    "budget": 1000,
+    "rupees": 1466,
+    "spot_pts": 46.12,
+    "premium_pts": 21.37
+   },
+   "side": "bull",
+   "stop": {
+    "spot": 26087.13,
+    "premium": 189.03,
+    "hard_premium": 183.69,
+    "initial_spot": 26087.13
+   },
+   "zone": null,
+   "entry": {
+    "t": "2026-12-08T11:35:00+05:30",
+    "src": "ask",
+    "spot": 26133.25,
+    "premium": 210.4,
+    "signal_t": "2026-12-08T11:35:00+05:30"
+   },
+   "grade": {
+    "grade": "D",
+    "lesson": "Loss within plan — the setup failed quickly; the stop kept it small."
+   },
+   "setup": "BOS retest",
+   "trail": "initial",
+   "events": [
+    {
+     "t": "2026-12-08T11:35:00+05:30",
+     "text": "BUY 65 × NIFTY 15 Dec 26,200 CE @ ₹210.40 (ask)"
+    },
+    {
+     "t": "2026-12-08T11:53:00+05:30",
+     "text": "SELL @ ₹186.91 (stop order) — stop-loss 26,087 hit"
+    }
+   ],
+   "option": {
+    "iv": 15.7,
+    "lot": 65,
+    "qty": 65,
+    "kind": "CE",
+    "name": "NIFTY 15 Dec 26,200 CE",
+    "delta": 0.48,
+    "label": "1 OTM",
+    "expiry": "2026-12-15",
+    "strike": 26200
+   },
+   "result": "loss",
+   "status": "closed",
+   "target": {
+    "note": "strategy target",
+    "spot": 26256,
+    "premium": 274.48
+   },
+   "thesis": null,
+   "mae_pnl": -1231,
+   "mfe_pnl": 0,
+   "mae_spot": 26086.25,
+   "mfe_spot": 26133.25,
+   "strategy": "replan",
+   "trend_4h": "Range / transition",
+   "checked_t": "2026-12-08T11:52:00+05:30",
+   "managed_t": "2026-12-08 11:45:00+05:30",
+   "account_fit": {
+    "ok": true,
+    "why": "1 lot is the smallest trade: risks ₹1,466 (7.3% of equity) — above the ₹1,000 per-trade target, inside today's ₹2,000 loss room",
+    "min_lot": true
+   },
+   "strategy_name": "Live re-plan (15-min structure)",
+   "strikes_tried": [
+    {
+     "iv": 16.3,
+     "oi": 40733,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot costs ₹17,547 > 80% of equity (₹16,000)",
+     "cost": 17547,
+     "kind": "CE",
+     "delta": 0.55,
+     "label": "1 ITM",
+     "p_stop": 245.42,
+     "strike": 26100,
+     "volume": 165824,
+     "premium": 269.95,
+     "risk_rs": 1680,
+     "p_target": 342.06
+    },
+    {
+     "iv": 15.9,
+     "oi": 9116,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot risks ₹1,575 > the ₹1,000 per-trade limit",
+     "cost": 15502,
+     "kind": "CE",
+     "delta": 0.51,
+     "label": "ATM",
+     "p_stop": 215.52,
+     "strike": 26150,
+     "volume": 49185,
+     "premium": 238.5,
+     "risk_rs": 1575,
+     "p_target": 306.7,
+     "over_risk": true
+    },
+    {
+     "iv": 15.7,
+     "oi": 38741,
+     "ok": true,
+     "src": "ask",
+     "why": "1 lot is the smallest trade: risks ₹1,466 (7.3% of equity) — above the ₹1,000 per-trade target, inside today's ₹2,000 loss room",
+     "cost": 13676,
+     "kind": "CE",
+     "delta": 0.48,
+     "label": "1 OTM",
+     "p_stop": 189.03,
+     "strike": 26200,
+     "volume": 138628,
+     "min_lot": true,
+     "premium": 210.4,
+     "risk_rs": 1466,
+     "p_target": 274.48,
+     "over_risk": true
+    }
+   ]
+  },
+  {
+   "id": "20261208-rsi_6040-BANKNIFTY-1",
+   "rr": 2,
+   "key": "BANKNIFTY",
+   "pnl": {
+    "r": -1.07,
+    "net": -6001.09,
+    "gross": -5878.2,
+    "charges": 122.89
+   },
+   "why": [
+    "15-min RSI 57 → 74 (above 60)",
+    "textbook rules (no extra filters)",
+    "order flow +0.68"
+   ],
+   "date": "2026-12-08",
+   "exit": {
+    "t": "2026-12-08T11:58:00+05:30",
+    "src": "stop order",
+    "spot": 64242.88,
+    "reason": "stop-loss 64,243 hit",
+    "premium": 1032.51
+   },
+   "mark": {
+    "t": "2026-12-08T11:57:00+05:30",
+    "pnl": -4192.85,
+    "src": "bid",
+    "spot": 64290.35,
+    "premium": 1092.9
+   },
+   "risk": {
+    "budget": 731,
+    "rupees": 5597,
+    "spot_pts": 344.67,
+    "premium_pts": 182.44
+   },
+   "side": "bull",
+   "stop": {
+    "spot": 64242.88,
+    "premium": 1046.01,
+    "hard_premium": 1000.4,
+    "initial_spot": 64242.88
+   },
+   "zone": null,
+   "entry": {
+    "t": "2026-12-08T09:30:00+05:30",
+    "src": "ask",
+    "spot": 64587.55,
+    "premium": 1228.45,
+    "signal_t": "2026-12-08T09:30:00+05:30"
+   },
+   "grade": {
+    "grade": "D",
+    "lesson": "Loss within plan — the setup failed quickly; the stop kept it small."
+   },
+   "setup": "RSI crossed 60",
+   "trail": "initial",
+   "events": [
+    {
+     "t": "2026-12-08T09:30:00+05:30",
+     "text": "BUY 30 × BANKNIFTY 29 Dec 64,500 CE @ ₹1,228.45 (ask)"
+    },
+    {
+     "t": "2026-12-08T11:58:00+05:30",
+     "text": "SELL @ ₹1,032.51 (stop order) — stop-loss 64,243 hit"
+    }
+   ],
+   "option": {
+    "iv": 17,
+    "lot": 30,
+    "qty": 30,
+    "kind": "CE",
+    "name": "BANKNIFTY 29 Dec 64,500 CE",
+    "delta": 0.56,
+    "label": "1 ITM",
+    "expiry": "2026-12-29",
+    "strike": 64500
+   },
+   "result": "loss",
+   "status": "closed",
+   "target": {
+    "note": "measured 2R",
+    "spot": 65276.89,
+    "premium": 1645.96
+   },
+   "thesis": null,
+   "mae_pnl": -4192.85,
+   "mfe_pnl": 1425.87,
+   "mae_spot": 64236.25,
+   "mfe_spot": 64706.6,
+   "strategy": "rsi_6040",
+   "trend_4h": "Uptrend",
+   "checked_t": "2026-12-08T11:57:00+05:30",
+   "managed_t": "2026-12-08 11:50:00+05:30",
+   "account_fit": {
+    "ok": false,
+    "why": "1 lot costs ₹35,192 > 80% of equity (₹11,688)"
+   },
+   "strategy_name": "RSI 60/40 momentum",
+   "strikes_tried": [
+    {
+     "iv": 17,
+     "oi": 16882,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot costs ₹36,854 > 80% of equity (₹11,688)",
+     "cost": 36854,
+     "kind": "CE",
+     "delta": 0.56,
+     "label": "1 ITM",
+     "p_stop": 1046.01,
+     "strike": 64500,
+     "volume": 14147,
+     "premium": 1228.45,
+     "risk_rs": 5597,
+     "p_target": 1645.96
+    },
+    {
+     "iv": 16.9,
+     "oi": 4947,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot costs ₹35,192 > 80% of equity (₹11,688)",
+     "cost": 35192,
+     "kind": "CE",
+     "delta": 0.54,
+     "label": "ATM",
+     "p_stop": 995.8,
+     "strike": 64600,
+     "volume": 4353,
+     "premium": 1173.05,
+     "risk_rs": 5438,
+     "p_target": 1580.59
+    },
+    {
+     "iv": 16.9,
+     "oi": 3166,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot costs ₹33,546 > 80% of equity (₹11,688)",
+     "cost": 33546,
+     "kind": "CE",
+     "delta": 0.53,
+     "label": "1 OTM",
+     "p_stop": 946.16,
+     "strike": 64700,
+     "volume": 2602,
+     "premium": 1118.2,
+     "risk_rs": 5278,
+     "p_target": 1515.71
+    },
+    {
+     "iv": 17,
+     "oi": 16882,
+     "ok": true,
+     "src": "ask",
+     "why": "fits risk and capital",
+     "cost": 36854,
+     "kind": "CE",
+     "delta": 0.56,
+     "label": "1 ITM (1-lot record)",
+     "p_stop": 1046.01,
+     "strike": 64500,
+     "volume": 14147,
+     "premium": 1228.45,
+     "risk_rs": 5597,
+     "p_target": 1645.96
+    }
+   ]
+  },
+  {
+   "id": "20261208-rsi_6040-NIFTY-2",
+   "date": "2026-12-08",
+   "key": "NIFTY",
+   "side": "bull",
+   "strategy": "rsi_6040",
+   "strategy_name": "RSI 60/40 momentum",
+   "setup": "RSI crossed 60",
+   "thesis": null,
+   "why": [
+    "15-min RSI 59 → 62 (above 60)",
+    "textbook rules (no extra filters)",
+    "order flow +0.74"
+   ],
+   "trend_4h": "Range / transition",
+   "option": {
+    "name": "NIFTY 15 Dec 26,000 CE",
+    "strike": 26000.0,
+    "kind": "CE",
+    "expiry": "2026-12-15",
+    "lot": 65,
+    "qty": 65,
+    "label": "1 ITM",
+    "iv": 16.6,
+    "delta": 0.54
+   },
+   "entry": {
+    "t": "2026-12-08T13:15:04+05:30",
+    "spot": 26025.7,
+    "premium": 286.85,
+    "src": "ask",
+    "signal_t": "2026-12-08T13:15:00+05:30"
+   },
+   "stop": {
+    "spot": 25981.74,
+    "premium": 263.68,
+    "initial_spot": 25981.74,
+    "hard_premium": 257.89
+   },
+   "target": {
+    "spot": 26113.62,
+    "premium": 337.0,
+    "note": "measured 2R"
+   },
+   "risk": {
+    "spot_pts": 43.96,
+    "premium_pts": 23.17,
+    "rupees": 1595.0,
+    "budget": 731.0
+   },
+   "rr": 2.0,
+   "trail": "initial",
+   "status": "closed",
+   "account_fit": {
+    "ok": false,
+    "why": "1 lot costs ₹16,676 > 80% of equity (₹11,688)"
+   },
+   "mark": {
+    "t": "2026-12-08T13:21:04+05:30",
+    "spot": 26012.65,
+    "premium": 249.55,
+    "src": "bid",
+    "pnl": -2511.04
+   },
+   "mfe_spot": 26051.1,
+   "mae_spot": 25984.25,
+   "mfe_pnl": 0.0,
+   "mae_pnl": -2511.04,
+   "strikes_tried": [
+    {
+     "label": "1 ITM",
+     "strike": 26000.0,
+     "kind": "CE",
+     "premium": 286.85,
+     "src": "ask",
+     "iv": 16.6,
+     "delta": 0.54,
+     "p_stop": 263.68,
+     "p_target": 337.0,
+     "cost": 18645.0,
+     "risk_rs": 1595.0,
+     "oi": 69000.0,
+     "volume": 337548.0,
+     "ok": false,
+     "why": "1 lot costs ₹18,645 > 80% of equity (₹11,688)"
+    },
+    {
+     "label": "ATM",
+     "strike": 26050.0,
+     "kind": "CE",
+     "premium": 256.55,
+     "src": "ask",
+     "iv": 16.3,
+     "delta": 0.51,
+     "p_stop": 234.84,
+     "p_target": 303.87,
+     "cost": 16676.0,
+     "risk_rs": 1495.0,
+     "oi": 9809.0,
+     "volume": 84568.0,
+     "ok": false,
+     "why": "1 lot costs ₹16,676 > 80% of equity (₹11,688)"
+    },
+    {
+     "label": "1 OTM",
+     "strike": 26100.0,
+     "kind": "CE",
+     "premium": 226.55,
+     "src": "ask",
+     "iv": 16.1,
+     "delta": 0.47,
+     "p_stop": 206.35,
+     "p_target": 270.91,
+     "cost": 14726.0,
+     "risk_rs": 1392.0,
+     "oi": 45786.0,
+     "volume": 251224.0,
+     "ok": false,
+     "why": "1 lot costs ₹14,726 > 80% of equity (₹11,688)"
+    },
+    {
+     "label": "1 ITM (1-lot record)",
+     "strike": 26000.0,
+     "kind": "CE",
+     "premium": 286.85,
+     "src": "ask",
+     "iv": 16.6,
+     "delta": 0.54,
+     "p_stop": 263.68,
+     "p_target": 337.0,
+     "cost": 18645.0,
+     "risk_rs": 1595.0,
+     "oi": 69000.0,
+     "volume": 337548.0,
+     "ok": true,
+     "why": "fits risk and capital"
+    }
+   ],
+   "zone": null,
+   "exit": {
+    "t": "2026-12-08T13:21:04+05:30",
+    "spot": 26012.65,
+    "premium": 249.55,
+    "src": "bid",
+    "reason": "premium stop — option lost more than planned (IV / time decay)"
+   },
+   "pnl": {
+    "gross": -2424.5,
+    "charges": 86.54,
+    "net": -2511.04,
+    "r": -1.57
+   },
+   "events": [
+    {
+     "t": "2026-12-08T13:15:04+05:30",
+     "text": "BUY 65 × NIFTY 15 Dec 26,000 CE @ ₹286.85 (ask)"
+    },
+    {
+     "t": "2026-12-08T13:21:04+05:30",
+     "text": "SELL @ ₹249.55 (bid) — premium stop — option lost more than planned (IV / time decay)"
+    }
+   ],
+   "checked_t": "2026-12-08T13:20:00+05:30",
+   "managed_t": "2026-12-08 13:15:00+05:30",
+   "result": "loss",
+   "grade": {
+    "grade": "F",
+    "lesson": "Loss larger than planned — slippage / premium decay beyond the stop. Check the fill."
+   }
+  },
+  {
+   "id": "20261208-straddle920-NIFTY-1",
+   "rr": null,
+   "key": "NIFTY",
+   "pnl": {
+    "gross": -1066.65,
+    "charges": 112.64,
+    "net": -1179.29,
+    "r": -0.17
+   },
+   "why": [
+    "sold 25,900 CE @ ₹236.00 + PE @ ₹187.70 = ₹423.70 credit",
+    "each leg stops out at +25% of its sale price",
+    "approx. margin needed ≈ ₹185,000 per lot"
+   ],
+   "date": "2026-12-08",
+   "exit": {
+    "t": "2026-12-08T15:15:04+05:30",
+    "spot": 25939.4,
+    "premium": 440.11,
+    "src": "ask",
+    "reason": "CE leg stopped, rest closed at 15:15"
+   },
+   "legs": [
+    {
+     "iv": 15.36,
+     "sl": 295,
+     "src": "bid",
+     "exit": 309.06,
+     "kind": "CE",
+     "mark": 306,
+     "entry": 236,
+     "exit_t": "2026-12-08T10:16:00+05:30",
+     "status": "stopped",
+     "strike": 25900,
+     "exit_src": "ask"
+    },
+    {
+     "iv": 14.09,
+     "sl": 234.62,
+     "src": "bid",
+     "exit": 131.05,
+     "kind": "PE",
+     "mark": 131.05,
+     "entry": 187.7,
+     "exit_t": "2026-12-08T15:15:04+05:30",
+     "status": "closed",
+     "strike": 25900,
+     "exit_src": "ask"
+    }
+   ],
+   "mark": {
+    "t": "2026-12-08T15:15:04+05:30",
+    "spot": 25939.4,
+    "premium": 440.11,
+    "src": "ask",
+    "pnl": -1179.29
+   },
+   "risk": {
+    "budget": 1000,
+    "rupees": 7000,
+    "spot_pts": null,
+    "premium_pts": 105.92
+   },
+   "side": "neutral",
+   "stop": {
+    "spot": null,
+    "premium": 529.62,
+    "hard_premium": null,
+    "initial_spot": null
+   },
+   "entry": {
+    "t": "2026-12-08T09:20:00+05:30",
+    "src": "bid",
+    "spot": 25915.2,
+    "premium": 423.7,
+    "signal_t": "2026-12-08T09:20:00+05:30"
+   },
+   "setup": "9:20 short straddle",
+   "trail": "initial",
+   "events": [
+    {
+     "t": "2026-12-08T09:20:00+05:30",
+     "text": "SELL 65 × 25,900 CE + PE for ₹423.70 credit"
+    },
+    {
+     "t": "2026-12-08T10:16:00+05:30",
+     "text": "CE leg stopped: bought back @ ₹309.06 (+25% SL)"
+    }
+   ],
+   "option": {
+    "iv": 15.36,
+    "lot": 65,
+    "qty": 65,
+    "kind": "SS",
+    "name": "NIFTY 15 Dec 25,900 straddle (short)",
+    "delta": 0,
+    "label": "ATM",
+    "expiry": "2026-12-15",
+    "strike": 25900
+   },
+   "status": "closed",
+   "target": {
+    "note": "keep the premium (time decay) — exit 15:15",
+    "spot": null,
+    "premium": 0
+   },
+   "thesis": null,
+   "mae_pnl": -1471.92,
+   "mfe_pnl": 1825.04,
+   "mae_spot": 25915.2,
+   "mfe_spot": 25915.2,
+   "strategy": "straddle920",
+   "trend_4h": "Range / transition",
+   "account_fit": {
+    "ok": false,
+    "why": "needs ≈ ₹185,000 margin per lot — more than your ₹20,000"
+   },
+   "margin_needed": 185000,
+   "strategy_name": "9:20 short straddle",
+   "result": "loss",
+   "grade": {
+    "grade": "D",
+    "lesson": "Loss within plan — the setup failed quickly; the stop kept it small."
+   }
+  },
+  {
+   "id": "20261208-trend_pullback-BANKNIFTY-1",
+   "rr": 1.48,
+   "key": "BANKNIFTY",
+   "pnl": {
+    "r": 1.28,
+    "net": 1835.09,
+    "gross": 1975.2,
+    "charges": 140.11
+   },
+   "why": [
+    "price held above a rising VWAP (64,556) for most of the last hour",
+    "pulled back to VWAP / 20-EMA and a bullish candle closed up off it at 10:15",
+    "15-min structure: not enough swings yet",
+    "with the 4H uptrend",
+    "order flow +0.50"
+   ],
+   "date": "2026-12-08",
+   "exit": {
+    "t": "2026-12-08T10:17:00+05:30",
+    "src": "limit",
+    "spot": 64653.97,
+    "reason": "target 64,654 hit",
+    "premium": 1325.19
+   },
+   "mark": {
+    "t": "2026-12-08T10:16:00+05:30",
+    "pnl": 874.23,
+    "src": "bid",
+    "spot": 64541.35,
+    "premium": 1293.1
+   },
+   "risk": {
+    "budget": 1000,
+    "rupees": 1433,
+    "spot_pts": 77.76,
+    "premium_pts": 43.3
+   },
+   "side": "bull",
+   "stop": {
+    "spot": 64538.7,
+    "premium": 1216.05,
+    "hard_premium": 1205.22,
+    "initial_spot": 64460.94
+   },
+   "zone": null,
+   "entry": {
+    "t": "2026-12-08T10:15:00+05:30",
+    "src": "ask",
+    "spot": 64538.7,
+    "premium": 1259.35,
+    "signal_t": "2026-12-08T10:15:00+05:30"
+   },
+   "grade": {
+    "grade": "B",
+    "lesson": "Profitable but cut short — it exited before the full target."
+   },
+   "setup": "VWAP pullback",
+   "trail": "breakeven",
+   "events": [
+    {
+     "t": "2026-12-08T10:15:00+05:30",
+     "text": "BUY 30 × BANKNIFTY 29 Dec 64,400 CE @ ₹1,259.35 (ask)"
+    },
+    {
+     "t": "2026-12-08T10:16:00+05:30",
+     "text": "+1R reached — stop moved to breakeven (64,539)"
+    },
+    {
+     "t": "2026-12-08T10:17:00+05:30",
+     "text": "SELL @ ₹1,325.19 (limit) — target 64,654 hit"
+    }
+   ],
+   "option": {
+    "iv": 17.1,
+    "lot": 30,
+    "qty": 30,
+    "kind": "CE",
+    "name": "BANKNIFTY 29 Dec 64,400 CE",
+    "delta": 0.56,
+    "label": "1 ITM",
+    "expiry": "2026-12-29",
+    "strike": 64400
+   },
+   "result": "win",
+   "status": "closed",
+   "target": {
+    "note": "just before the 1H swing level 64,662",
+    "spot": 64653.97,
+    "premium": 1325.19
+   },
+   "thesis": "vwap",
+   "mae_pnl": 0,
+   "mfe_pnl": 874.23,
+   "mae_spot": 64538.7,
+   "mfe_spot": 64672.8,
+   "strategy": "trend_pullback",
+   "trend_4h": "Uptrend",
+   "checked_t": "2026-12-08T10:16:00+05:30",
+   "account_fit": {
+    "ok": false,
+    "why": "1 lot costs ₹36,000 > 80% of equity (₹16,000)"
+   },
+   "strategy_name": "Desk: 4H trend pullback",
+   "strikes_tried": [
+    {
+     "iv": 17.1,
+     "oi": 5046,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot costs ₹37,780 > 80% of equity (₹16,000)",
+     "cost": 37780,
+     "kind": "CE",
+     "delta": 0.56,
+     "label": "1 ITM",
+     "p_stop": 1216.05,
+     "strike": 64400,
+     "volume": 8807,
+     "premium": 1259.35,
+     "risk_rs": 1433,
+     "p_target": 1325.19
+    },
+    {
+     "iv": 16.9,
+     "oi": 18266,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot costs ₹36,000 > 80% of equity (₹16,000)",
+     "cost": 36000,
+     "kind": "CE",
+     "delta": 0.55,
+     "label": "ATM",
+     "p_stop": 1157.84,
+     "strike": 64500,
+     "volume": 31658,
+     "premium": 1200,
+     "risk_rs": 1395,
+     "p_target": 1264.17
+    },
+    {
+     "iv": 16.9,
+     "oi": 6843,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot costs ₹34,320 > 80% of equity (₹16,000)",
+     "cost": 34320,
+     "kind": "CE",
+     "delta": 0.53,
+     "label": "1 OTM",
+     "p_stop": 1103.02,
+     "strike": 64600,
+     "volume": 15192,
+     "premium": 1144,
+     "risk_rs": 1355,
+     "p_target": 1206.44
+    },
+    {
+     "iv": 17.1,
+     "oi": 5046,
+     "ok": true,
+     "src": "ask",
+     "why": "fits risk and capital",
+     "cost": 37780,
+     "kind": "CE",
+     "delta": 0.56,
+     "label": "1 ITM (1-lot record)",
+     "p_stop": 1216.05,
+     "strike": 64400,
+     "volume": 8807,
+     "premium": 1259.35,
+     "risk_rs": 1433,
+     "p_target": 1325.19
+    }
+   ]
+  },
+  {
+   "id": "20261208-trend_pullback-BANKNIFTY-2",
+   "rr": 2.58,
+   "key": "BANKNIFTY",
+   "pnl": {
+    "r": -0.1,
+    "net": -256.42,
+    "gross": -121.5,
+    "charges": 134.92
+   },
+   "why": [
+    "price held above a rising VWAP (64,561) for most of the last hour",
+    "pulled back to VWAP / 20-EMA and a bullish candle closed up off it at 10:25",
+    "15-min structure: not enough swings yet",
+    "with the 4H uptrend",
+    "order flow +0.78"
+   ],
+   "date": "2026-12-08",
+   "exit": {
+    "t": "2026-12-08T10:35:00+05:30",
+    "src": "bid",
+    "spot": 64584.15,
+    "reason": "5-min close back below VWAP 64,565 — the reason for the trade is gone",
+    "premium": 1238.75
+   },
+   "mark": {
+    "t": "2026-12-08T10:35:00+05:30",
+    "pnl": -256.42,
+    "src": "bid",
+    "spot": 64584.15,
+    "premium": 1238.75
+   },
+   "risk": {
+    "budget": 1000,
+    "rupees": 2450,
+    "spot_pts": 140.42,
+    "premium_pts": 77.3
+   },
+   "side": "bull",
+   "stop": {
+    "spot": 64483.88,
+    "premium": 1165.5,
+    "hard_premium": 1146.17,
+    "initial_spot": 64483.88
+   },
+   "zone": null,
+   "entry": {
+    "t": "2026-12-08T10:25:00+05:30",
+    "src": "ask",
+    "spot": 64624.3,
+    "premium": 1242.8,
+    "signal_t": "2026-12-08T10:25:00+05:30"
+   },
+   "grade": {
+    "grade": "C",
+    "lesson": "Flat — no edge played out."
+   },
+   "setup": "VWAP pullback",
+   "trail": "initial",
+   "events": [
+    {
+     "t": "2026-12-08T10:25:00+05:30",
+     "text": "BUY 30 × BANKNIFTY 29 Dec 64,500 CE @ ₹1,242.80 (ask)"
+    },
+    {
+     "t": "2026-12-08T10:35:00+05:30",
+     "text": "SELL @ ₹1,238.75 (bid) — 5-min close back below VWAP 64,565 — the reason for the trade is gone"
+    }
+   ],
+   "option": {
+    "iv": 16.8,
+    "lot": 30,
+    "qty": 30,
+    "kind": "CE",
+    "name": "BANKNIFTY 29 Dec 64,500 CE",
+    "delta": 0.56,
+    "label": "1 ITM",
+    "expiry": "2026-12-29",
+    "strike": 64500
+   },
+   "result": "loss",
+   "status": "closed",
+   "target": {
+    "note": "just before the 1H swing level 65,000",
+    "spot": 64985.96,
+    "premium": 1455.45
+   },
+   "thesis": "vwap",
+   "mae_pnl": -256.42,
+   "mfe_pnl": 995.18,
+   "mae_spot": 64549.35,
+   "mfe_spot": 64706.6,
+   "strategy": "trend_pullback",
+   "trend_4h": "Uptrend",
+   "checked_t": "2026-12-08T10:34:00+05:30",
+   "managed_t": "2026-12-08 10:30:00+05:30",
+   "account_fit": {
+    "ok": false,
+    "why": "1 lot costs ₹35,631 > 80% of equity (₹16,000)"
+   },
+   "strategy_name": "Desk: 4H trend pullback",
+   "strikes_tried": [
+    {
+     "iv": 16.8,
+     "oi": 17252,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot costs ₹37,284 > 80% of equity (₹16,000)",
+     "cost": 37284,
+     "kind": "CE",
+     "delta": 0.56,
+     "label": "1 ITM",
+     "p_stop": 1165.5,
+     "strike": 64500,
+     "volume": 35011,
+     "premium": 1242.8,
+     "risk_rs": 2450,
+     "p_target": 1455.45
+    },
+    {
+     "iv": 16.8,
+     "oi": 6690,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot costs ₹35,631 > 80% of equity (₹16,000)",
+     "cost": 35631,
+     "kind": "CE",
+     "delta": 0.55,
+     "label": "ATM",
+     "p_stop": 1112.52,
+     "strike": 64600,
+     "volume": 17456,
+     "premium": 1187.7,
+     "risk_rs": 2382,
+     "p_target": 1395
+    },
+    {
+     "iv": 16.8,
+     "oi": 4098,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot costs ₹33,950 > 80% of equity (₹16,000)",
+     "cost": 33950,
+     "kind": "CE",
+     "delta": 0.53,
+     "label": "1 OTM",
+     "p_stop": 1058.61,
+     "strike": 64700,
+     "volume": 9123,
+     "premium": 1131.65,
+     "risk_rs": 2314,
+     "p_target": 1333.51
+    },
+    {
+     "iv": 16.8,
+     "oi": 17252,
+     "ok": true,
+     "src": "ask",
+     "why": "fits risk and capital",
+     "cost": 37284,
+     "kind": "CE",
+     "delta": 0.56,
+     "label": "1 ITM (1-lot record)",
+     "p_stop": 1165.5,
+     "strike": 64500,
+     "volume": 35011,
+     "premium": 1242.8,
+     "risk_rs": 2450,
+     "p_target": 1455.45
+    }
+   ]
+  },
+  {
+   "id": "20261208-vwap_supertrend-BANKNIFTY-1",
+   "rr": 4,
+   "key": "BANKNIFTY",
+   "pnl": {
+    "gross": 384.0,
+    "charges": 110.58,
+    "net": 273.42,
+    "r": 0.07
+   },
+   "why": [
+    "Supertrend turned down (line 64,588)",
+    "price below VWAP 64,495",
+    "textbook rules (no extra filters)",
+    "order flow +0.37"
+   ],
+   "date": "2026-12-08",
+   "exit": {
+    "t": "2026-12-08T15:15:04+05:30",
+    "spot": 64192.25,
+    "premium": 898.0,
+    "src": "bid",
+    "reason": "time exit — square-off at 15:15"
+   },
+   "mark": {
+    "t": "2026-12-08T15:15:04+05:30",
+    "spot": 64192.25,
+    "premium": 898.0,
+    "src": "bid",
+    "pnl": 273.42
+   },
+   "risk": {
+    "budget": 1000,
+    "rupees": 3763,
+    "spot_pts": 272.73,
+    "premium_pts": 122.02
+   },
+   "side": "bear",
+   "stop": {
+    "spot": 64353.15,
+    "premium": 763.18,
+    "hard_premium": 732.67,
+    "initial_spot": 64588.33
+   },
+   "zone": null,
+   "entry": {
+    "t": "2026-12-08T11:55:00+05:30",
+    "src": "ask",
+    "spot": 64315.6,
+    "premium": 885.2,
+    "signal_t": "2026-12-08T11:55:00+05:30"
+   },
+   "setup": "Supertrend flip down",
+   "trail": "initial",
+   "events": [
+    {
+     "t": "2026-12-08T11:55:00+05:30",
+     "text": "BUY 30 × BANKNIFTY 29 Dec 64,400 PE @ ₹885.20 (ask)"
+    },
+    {
+     "t": "2026-12-08T12:00:00+05:30",
+     "text": "stop trailed to 64,495"
+    },
+    {
+     "t": "2026-12-08T12:05:00+05:30",
+     "text": "stop trailed to 64,479"
+    },
+    {
+     "t": "2026-12-08T12:10:00+05:30",
+     "text": "stop trailed to 64,440"
+    },
+    {
+     "t": "2026-12-08T12:15:00+05:30",
+     "text": "stop trailed to 64,431"
+    },
+    {
+     "t": "2026-12-08T12:25:00+05:30",
+     "text": "stop trailed to 64,398"
+    },
+    {
+     "t": "2026-12-08T13:05:04+05:30",
+     "text": "stop trailed to 64,381"
+    },
+    {
+     "t": "2026-12-08T14:20:04+05:30",
+     "text": "stop trailed to 64,376"
+    },
+    {
+     "t": "2026-12-08T14:25:04+05:30",
+     "text": "stop trailed to 64,353"
+    },
+    {
+     "t": "2026-12-08T15:15:04+05:30",
+     "text": "SELL @ ₹898.00 (bid) — time exit — square-off at 15:15"
+    }
+   ],
+   "option": {
+    "iv": 15.7,
+    "lot": 30,
+    "qty": 30,
+    "kind": "PE",
+    "name": "BANKNIFTY 29 Dec 64,400 PE",
+    "delta": -0.47,
+    "label": "1 ITM",
+    "expiry": "2026-12-29",
+    "strike": 64400
+   },
+   "status": "closed",
+   "target": {
+    "note": "measured 4R",
+    "spot": 63224.68,
+    "premium": 1495.04
+   },
+   "thesis": null,
+   "mae_pnl": -541.02,
+   "mfe_pnl": 2421.8,
+   "mae_spot": 64379.35,
+   "mfe_spot": 64104.8,
+   "strategy": "vwap_supertrend",
+   "trend_4h": "Uptrend",
+   "checked_t": "2026-12-08T15:14:00+05:30",
+   "managed_t": "2026-12-08 15:10:00+05:30",
+   "account_fit": {
+    "ok": false,
+    "why": "1 lot costs ₹25,260 > 80% of equity (₹16,000)"
+   },
+   "strategy_name": "VWAP + Supertrend",
+   "strikes_tried": [
+    {
+     "iv": 15.7,
+     "oi": 3883,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot costs ₹26,556 > 80% of equity (₹16,000)",
+     "cost": 26556,
+     "kind": "PE",
+     "delta": -0.47,
+     "label": "1 ITM",
+     "p_stop": 763.18,
+     "strike": 64400,
+     "volume": 12063,
+     "premium": 885.2,
+     "risk_rs": 3763,
+     "p_target": 1495.04
+    },
+    {
+     "iv": 15.7,
+     "oi": 3392,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot costs ₹25,260 > 80% of equity (₹16,000)",
+     "cost": 25260,
+     "kind": "PE",
+     "delta": -0.45,
+     "label": "ATM",
+     "p_stop": 724.35,
+     "strike": 64300,
+     "volume": 7396,
+     "premium": 842,
+     "risk_rs": 3629,
+     "p_target": 1433.98
+    },
+    {
+     "iv": 15.8,
+     "oi": 5379,
+     "ok": false,
+     "src": "ask",
+     "why": "1 lot costs ₹24,030 > 80% of equity (₹16,000)",
+     "cost": 24030,
+     "kind": "PE",
+     "delta": -0.44,
+     "label": "1 OTM",
+     "p_stop": 687.69,
+     "strike": 64200,
+     "volume": 7052,
+     "premium": 801,
+     "risk_rs": 3497,
+     "p_target": 1375.21
+    },
+    {
+     "iv": 15.7,
+     "oi": 3883,
+     "ok": true,
+     "src": "ask",
+     "why": "fits risk and capital",
+     "cost": 26556,
+     "kind": "PE",
+     "delta": -0.47,
+     "label": "1 ITM (1-lot record)",
+     "p_stop": 763.18,
+     "strike": 64400,
+     "volume": 12063,
+     "premium": 885.2,
+     "risk_rs": 3763,
+     "p_target": 1495.04
+    }
+   ],
+   "result": "scratch",
+   "grade": {
+    "grade": "C",
+    "lesson": "Flat — no edge played out."
+   }
   }
  ]
 }
