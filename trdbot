@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# trdbot — local engine control. Usage: ./trdbot help   (or add this folder to PATH)
+DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")")" && pwd)"
+PY="$DIR/.venv/bin/python"
+[ -x "$PY" ] || PY="$(command -v python3)"
+if [ "$1" = "help" ] || [ -z "$1" ]; then exec "$PY" -m engine.cli --help; fi
+cd "$DIR" && exec "$PY" -m engine.cli "$@"

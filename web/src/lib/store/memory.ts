@@ -3,7 +3,7 @@ import { toMeta } from "../derive";
 import type { MetricRow, Session, Snapshot, SnapshotMeta } from "../types";
 import type { DeskPayload, LabReport, PaperSettings, PaperTrade } from "../desk-types";
 import type { StockRadar } from "../stock-types";
-import { splitDesk, type ListFilter, type Store } from "./types";
+import { splitDesk, type EngineDocId, type ListFilter, type Store } from "./types";
 
 /** In-memory store. Also the base for the file store and the demo store. */
 export class MemoryStore implements Store {
@@ -17,6 +17,7 @@ export class MemoryStore implements Store {
   protected settings: { settings: Partial<PaperSettings>; updated_at: string } | null = null;
   protected lab: LabReport | null = null;
   protected stocks: StockRadar | null = null;
+  protected docs = new Map<EngineDocId, { payload: unknown; received_at: string }>();
 
   async putSnapshot(s: Snapshot) {
     this.snaps.set(s.id, s);
@@ -91,6 +92,15 @@ export class MemoryStore implements Store {
   }
   async getStocks() {
     return this.stocks;
+  }
+  async putDoc(id: EngineDocId, _generatedAt: string, payload: unknown) {
+    this.docs.set(id, { payload, received_at: new Date().toISOString() });
+    if (id !== "engine_heartbeat") this.rev++;
+    await this.persist();
+  }
+  async getDoc<T = unknown>(id: EngineDocId) {
+    const d = this.docs.get(id);
+    return d ? { payload: d.payload as T, received_at: d.received_at } : null;
   }
   protected async persist() {}
 }

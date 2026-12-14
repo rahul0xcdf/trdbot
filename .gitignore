@@ -23,3 +23,6 @@ Thumbs.db
 data/web/
 # live desk runtime state (CI commits journal.json with git add -f)
 data/paper/
+# local engine: personal config overrides, database, logs, pid/heartbeat files
+config/engine.local.toml
+data/engine/

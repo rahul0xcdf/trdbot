@@ -9,7 +9,8 @@ import { latestScheduled } from "@/lib/derive";
 import { marketClock } from "@/lib/market-hours";
 import type { TerminalState } from "@/lib/types";
 import { Sheet } from "../Sheet";
-import { Fresh, Tag } from "../ui";
+import { Tag } from "../ui";
+import { EngineStatusPill } from "../engine/EngineStatus";
 import { CommandPalette } from "./CommandPalette";
 import { Ctx, PaletteCtx } from "./context";
 import { NAV, isActive } from "./nav";
@@ -32,6 +33,15 @@ export function AppShell({ initial, children }: { initial: TerminalState; childr
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  // the engine terminal (/terminal/*, /control) has its own dense chrome (components/term/TermShell)
+  if (path?.startsWith("/terminal") || path?.startsWith("/control")) {
+    return (
+      <Ctx.Provider value={state}>
+        <PaletteCtx.Provider value={setPalette}>{children}</PaletteCtx.Provider>
+      </Ctx.Provider>
+    );
+  }
 
   return (
     <Ctx.Provider value={state}>
@@ -135,10 +145,13 @@ function TopBar({ state, path, onSearch }: { state: TerminalState; path: string;
           </div>
         </nav>
         <div className="ml-auto flex items-center gap-3">
-          <span className="hidden items-center gap-2 rounded-full border border-line px-3 py-1.5 text-xs md:flex">
+          <span className="hidden md:inline-flex">
+            <EngineStatusPill />
+          </span>
+          <span className="hidden items-center gap-2 rounded-full border border-line px-3 py-1.5 text-xs whitespace-nowrap md:flex">
             <span className={clsx("size-1.5 rounded-full", dot)} />
             <span className="text-ink">{clock.label}</span>
-            <span className="text-dim">{clock.detail}</span>
+            <span className="hidden text-dim xl:inline">{clock.detail}</span>
           </span>
           <button
             onClick={onSearch}
@@ -156,7 +169,7 @@ function TopBar({ state, path, onSearch }: { state: TerminalState; path: string;
         <span className="text-ink-2">{clock.label}</span>
         <span className="text-dim">· {clock.detail}</span>
         <span className="ml-auto">
-          <Fresh at={state.timeline[0]?.generated_at} label="Analysis" seconds={false} staleAfterMin={24 * 60} />
+          <EngineStatusPill compact />
         </span>
       </div>
     </header>

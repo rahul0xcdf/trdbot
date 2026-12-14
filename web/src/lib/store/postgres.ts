@@ -4,7 +4,7 @@ import { toMeta } from "../derive";
 import type { MetricRow, Session, Snapshot, SnapshotMeta } from "../types";
 import type { DeskPayload, LabReport, PaperSettings, PaperTrade } from "../desk-types";
 import type { StockRadar } from "../stock-types";
-import { splitDesk, type ListFilter, type Store } from "./types";
+import { splitDesk, type EngineDocId, type ListFilter, type Store } from "./types";
 
 /**
  * Snapshots and metrics in Lakebase Postgres on Neon (node-postgres, pooled
@@ -194,6 +194,40 @@ export class PostgresStore implements Store {
     return rows[0] ? { ...rows[0].payload, received_at: new Date(rows[0].received_at).toISOString() } : null;
   }
 
+  /** Local engine documents: one desk_state row per id (no migration — same table as the lab / stocks rows). */
+  /**
+   * Engine documents live in ops.engine_documents (migration 0003; the engine writes them directly).
+   * Before that migration is applied they fall back to the old desk_state rows (ingest path).
+   */
+  async putDoc(id: EngineDocId, generatedAt: string, payload: unknown) {
+    try {
+      await this.pool.query(
+        `insert into ops.engine_documents (kind, generated_at, payload) values ($1, $2, $3::jsonb)
+         on conflict (kind) do update set generated_at = excluded.generated_at, payload = excluded.payload, updated_at = now()`,
+        [id, generatedAt, JSON.stringify(payload)],
+      );
+      return;
+    } catch (e) {
+      if (!missingRelation(e)) throw e;
+    }
+    await this.q(
+      `insert into desk_state (id, generated_at, payload) values ($1, $2, $3::jsonb)
+       on conflict (id) do update set generated_at = excluded.generated_at, payload = excluded.payload, received_at = now()`,
+      [id, generatedAt, JSON.stringify(payload)],
+    );
+  }
+
+  async getDoc<T = unknown>(id: EngineDocId) {
+    try {
+      const r = await this.pool.query(`select payload, updated_at from ops.engine_documents where kind = $1`, [id]);
+      if (r.rows[0]) return { payload: r.rows[0].payload as T, received_at: new Date(r.rows[0].updated_at).toISOString() };
+    } catch (e) {
+      if (!missingRelation(e)) throw e;
+    }
+    const rows = await this.q<{ payload: T; received_at: Date }>(`select payload, received_at from desk_state where id = $1`, [id]);
+    return rows[0] ? { payload: rows[0].payload, received_at: new Date(rows[0].received_at).toISOString() } : null;
+  }
+
   /** Round-trip check for /api/health. */
   async ping() {
     const rows = await this.q<{ now: Date; snapshots: number; metrics: number; migrations: string[] }>(
@@ -204,4 +238,10 @@ export class PostgresStore implements Store {
     );
     return rows[0];
   }
+}
+
+/** 42P01 undefined_table, 3F000 invalid_schema_name — the engine migration (0003) is not applied yet. */
+export function missingRelation(e: unknown): boolean {
+  const code = (e as { code?: string })?.code;
+  return code === "42P01" || code === "3F000";
 }

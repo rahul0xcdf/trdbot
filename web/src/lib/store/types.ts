@@ -34,7 +34,12 @@ export interface Store {
   /** Stock options radar (modules/stocks.py). */
   putStocks(r: StockRadar): Promise<void>;
   getStocks(): Promise<StockRadar | null>;
+  /** Local engine documents (engine / engine_heartbeat / engine_lab): one desk_state row each, newest wins. */
+  putDoc(id: EngineDocId, generatedAt: string, payload: unknown): Promise<void>;
+  getDoc<T = unknown>(id: EngineDocId): Promise<{ payload: T; received_at: string } | null>;
 }
+
+export type EngineDocId = "engine" | "engine_heartbeat" | "engine_lab";
 
 /** Split a desk payload into what is stored as "latest" and the trades to upsert. */
 export function splitDesk(p: DeskPayload): { latest: DeskPayload; trades: PaperTrade[] } {

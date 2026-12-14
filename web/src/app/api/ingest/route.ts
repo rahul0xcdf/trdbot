@@ -1,6 +1,6 @@
 import { revalidatePath } from "next/cache";
 import { getStore, isDemo } from "@/lib/store";
-import { DeskIn, LabIn, MetricsIn, SnapshotIn, StocksIn, toMetricRows, toSnapshot, tokenOk } from "@/lib/ingest";
+import { DeskIn, EngineHeartbeatIn, EngineIn, EngineLabIn, LabIn, MetricsIn, SnapshotIn, StocksIn, toMetricRows, toSnapshot, tokenOk } from "@/lib/ingest";
 import type { DeskPayload, LabReport } from "@/lib/desk-types";
 import type { StockRadar } from "@/lib/stock-types";
 
@@ -24,8 +24,18 @@ export async function POST(req: Request) {
     return Response.json({ error: "invalid JSON" }, { status: 400 });
   }
   const store = await getStore();
+  const kind = (body as { kind?: string })?.kind;
 
-  if ((body as { kind?: string })?.kind === "desk") {
+  // Local engine (engine/service/publisher.py): heartbeat, full state, lab reports.
+  if (kind === "engine_heartbeat" || kind === "engine" || kind === "engine_lab") {
+    const schema = kind === "engine" ? EngineIn : kind === "engine_lab" ? EngineLabIn : EngineHeartbeatIn;
+    const r = schema.safeParse(body);
+    if (!r.success) return Response.json({ error: `invalid ${kind}`, issues: r.error.issues.slice(0, 5) }, { status: 422 });
+    await store.putDoc(kind, r.data.generated_at, r.data);
+    return Response.json({ ok: true, id: `${kind}:${r.data.generated_at}`, storage: store.kind });
+  }
+
+  if (kind === "desk") {
     const d = DeskIn.safeParse(body);
     if (!d.success) return Response.json({ error: "invalid desk payload", issues: d.error.issues.slice(0, 5) }, { status: 422 });
     await store.putDesk(d.data as unknown as DeskPayload);

@@ -4,6 +4,7 @@ import {
   ChartNoAxesCombined,
   CalendarDays,
   CandlestickChart,
+  Cpu,
   Gauge,
   Globe2,
   FileBarChart,
@@ -22,6 +23,8 @@ import {
 /** `primary` items sit in the desktop top bar; `tab` items in the mobile tab bar. */
 export const NAV = [
   { href: "/", label: "Today", icon: Home, primary: true, tab: true },
+  { href: "/terminal", label: "Terminal", icon: Cpu, primary: true },
+  { href: "/engine", label: "Engine", icon: Cpu },
   { href: "/desk", label: "Desk", icon: Radar, primary: true, tab: true },
   { href: "/paper", label: "Paper", icon: Wallet, primary: true, tab: true },
   { href: "/flow", label: "Flow", icon: Waves, primary: true, tab: true },

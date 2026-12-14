@@ -68,6 +68,35 @@ export const StocksIn = z.object({
   universe: z.array(z.object({ symbol: z.string().min(1).max(32) }).passthrough()).max(400),
 }).passthrough();
 
+const IsoTime = z.string().refine((s) => !Number.isNaN(Date.parse(s)), "generated_at must be an ISO time");
+const Inst = z.enum(["NIFTY", "SENSEX"]);
+
+/** Local engine heartbeat (engine/service/runner.heartbeat) — small, every ~30 s while the engine runs. */
+export const EngineHeartbeatIn = z.object({
+  kind: z.literal("engine_heartbeat"),
+  schema_version: z.number().int().min(1),
+  generated_at: IsoTime,
+  state: z.enum(["starting", "running", "stopped", "error"]),
+  interval_s: z.number().positive().max(3600),
+  instruments: z.record(Inst, z.record(z.string(), z.any())).optional(),
+}).passthrough();
+
+/** Full engine state (engine/state.document) — structure, zones, decisions, paper book. */
+export const EngineIn = z.object({
+  kind: z.literal("engine"),
+  schema_version: z.number().int().min(1),
+  generated_at: IsoTime,
+  mode: z.string().max(20),
+  instruments: z.record(Inst, z.record(z.string(), z.any())),
+}).passthrough();
+
+/** Engine strategy-lab backtest reports (python main.py backtest --publish). */
+export const EngineLabIn = z.object({
+  kind: z.literal("engine_lab"),
+  generated_at: IsoTime,
+  reports: z.array(z.record(z.string(), z.any())).max(10),
+}).passthrough();
+
 export const MetricsIn = z.object({
   kind: z.literal("metrics"),
   rows: z.array(MetricZ).max(5000),

@@ -32,6 +32,7 @@ export class FileStore extends MemoryStore {
         settings?: { settings: Partial<PaperSettings>; updated_at: string } | null;
         lab?: LabReport | null;
         stocks?: StockRadar | null;
+        docs?: [string, { payload: unknown; received_at: string }][];
       };
       j.snapshots.forEach((s) => this.snaps.set(s.id, s));
       j.metrics.forEach((m) => this.metrics.set(new Date(m.ts).toISOString(), m));
@@ -40,6 +41,7 @@ export class FileStore extends MemoryStore {
       this.settings = j.settings ?? null;
       this.lab = j.lab ?? null;
       this.stocks = j.stocks ?? null;
+      (j.docs ?? []).forEach(([k, v]) => this.docs.set(k as never, v));
     } catch {
       /* first run */
     }
@@ -55,6 +57,7 @@ export class FileStore extends MemoryStore {
         settings: this.settings,
         lab: this.lab,
         stocks: this.stocks,
+        docs: [...this.docs.entries()],
       });
       await fs.writeFile(path.join(this.dir, "store.json"), body);
     } catch (e) {

@@ -40,7 +40,37 @@
   --text-base: 15px;
   --color-card: #111110;
   --color-card-2: #181817;
+
+  /* terminal (Bloomberg-style) — dense, square, monospaced numbers */
+  --color-t-bg: #040404;
+  --color-t-panel: #0b0b0b;
+  --color-t-panel-2: #101010;
+  --color-t-hover: #161616;
+  --color-t-line: #1d1d1d;
+  --color-t-line-2: #2a2a2a;
+  --color-t-ink: #e4e4df;
+  --color-t-dim: #8a8a85;
+  --color-t-faint: #55554f;
+  --color-t-up: #4fbf7f;
+  --color-t-down: #e5604f;
+  --color-t-warn: #e0a95b;
+  --color-t-info: #7fa7d9;
+  --font-tmono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 }
+
+.term {
+  background: var(--color-t-bg);
+  color: var(--color-t-ink);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.term .num {
+  font-family: var(--font-tmono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+.term ::-webkit-scrollbar { width: 8px; height: 8px; }
+.term ::-webkit-scrollbar-thumb { background: var(--color-t-line-2); }
 
 html {
   background: var(--color-bg);

@@ -1,0 +1,109 @@
+# trdbot engine configuration — read by `python main.py …` (engine/config.py).
+# Environment variables override the secrets/URLs below; never put tokens in this file.
+
+[engine]
+instruments = ["NIFTY", "SENSEX"]
+# live data provider: "groww" (recommended, ₹499/mo Trading API), "kite", or "none" (research mode:
+# Yahoo history + NSE website chain, every decision capped at WAIT — no BUY is ever produced)
+provider = "groww"
+cycle_seconds = 20            # main loop period while the market is open
+chain_every_seconds = 90      # option-chain refresh
+futures_every_seconds = 60    # futures OI sample (builds the intraday OI series)
+publish_every_seconds = 30    # pulse (prices, health); the full state is published on every 5-min close
+heartbeat_seconds = 30        # "engine alive" signal to the website — sent even when the market is closed
+
+[risk]
+capital = 100000
+risk_pct = 1.0                # max planned loss per trade, % of capital (spec default ≤ 1%)
+max_daily_loss_pct = 3.0
+max_trades_per_day = 3
+max_consecutive_losses = 3
+max_exposure_pct = 60
+slippage_per_unit = 0.5
+stop_execution_factor = 1.15
+min_rr = 1.5                  # R:R to the FIRST obstacle; entries are never moved to reach it
+max_open_positions = 1
+max_portfolio_exposure_pct = 80   # premium of ALL open paper positions, % of capital
+
+[paper]
+# paper execution: BUY at the ask, SELL at the bid, each ± risk.slippage_per_unit; no broker orders exist
+partial_at_t1 = true          # with ≥ 2 lots: book half at T1, trail the rest to T2
+breakeven_at_r = 1.0          # stop to entry once price is this many R in favour (0 = off)
+
+[options]
+max_spread_pct = 1.0
+max_spread_pts = 3.0
+min_oi_share = 0.2
+allow_expiry_day = false
+risk_free_rate = 0.065
+dividend_yield = 0.012
+hold_minutes = 45
+iv_crush_pts = 1.0
+
+[decision]
+require_live = true
+cross_check = true            # NIFTY and SENSEX 15m structure must not point opposite ways
+block_validation = ["REJECTED"]   # backtest verdicts that can never become a paper trade
+block_losing_min_trades = 0       # e.g. 15: also block strategies with expectancy ≤ 0 over ≥ 15 backtest trades
+
+[strategies]
+# all 15 run; remove ids here to disable. Strategy Lab shows each one's backtest verdict.
+enabled = [
+  "HTF_TREND_CONTINUATION", "EMA_PULLBACK", "VWAP_PULLBACK_CONTINUATION", "BREAKOUT_RETEST",
+  "OPENING_RANGE_FAILURE", "LIQUIDITY_SWEEP_RECLAIM", "FAILED_BREAKDOWN_RECOVERY", "FAILED_BREAKOUT_REJECTION",
+  "VALUE_AREA_REJECTION", "VWAP_MEAN_REVERSION", "CPR_RANGE_EXPANSION",
+  "PRICE_OI_CONFIRMATION", "OI_UNWINDING_REVERSAL", "VOLUME_EXPANSION_BREAKOUT",
+  "REVERSAL_CONFIRMATION",
+]
+
+[publish]
+# Local mode: the Next.js app on this laptop. Hosted mode: WEB_INGEST_URL (+ WEB_INGEST_TOKEN) from the env.
+local_ingest_url = "http://127.0.0.1:3000/api/ingest"
+local = true
+hosted = true
+
+[control]
+# Local control API used by the `trdbot` CLI. Always bound to 127.0.0.1 (never reachable from outside
+# this laptop); POST commands need ENGINE_CONTROL_TOKEN from .env.
+port = 8765
+
+[telegram]
+enabled = true                # needs TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID in the env
+commands = false              # answer /status /levels /signals /pause /resume in Telegram (owner only for control).
+                              # Turn OFF the GitHub "Telegram Command Listener" workflow first — two listeners steal each other's messages.
+briefing_at = "09:20"         # opening briefing (after the first 5-min candle)
+eod_at = "15:40"
+developing_alerts = false     # "confirmation approaching" messages (off: fewer messages)
+premarket_at = "08:45"
+midday_at = "11:45"
+charts = true                 # attach annotated chart images (engine/charts.py) to reports and alerts
+
+[telegram.alerts]
+# What reaches Telegram. Setup messages only for PAPER ENTRIES, plus exits, reports and safety alerts.
+premarket = true
+briefing = true
+midday = true
+eod = true
+weekly = true
+monthly = true
+entry = true
+exit = true
+risk = true          # risk limit / circuit breaker
+feed = true          # data feed lost / recovered
+zone = true          # price entering a strong buyer / seller zone (WATCH, once per zone per day)
+sweep = false
+reversal = false     # confirmed reversal that did NOT become a paper entry
+setup = false        # every other confirmed setup (NO TRADE / WAIT)
+invalidated = false
+regime = false
+iv = true            # IV expansion / crush warning
+oi = false
+developing = false
+
+[telegram.thresholds]
+zone_min_score = 55       # only strong zones raise a WATCH alert
+zone_max_per_instrument = 3   # WATCH alerts per instrument per day; one per price area (zone ids drift)
+zone_near_atr = 0.08      # "entering" = within this × daily ATR of the zone
+iv_change_pts = 2.5       # ATM IV change since the session's first snapshot
+oi_change_pct = 15.0
+max_alerts_per_day = 30   # hard cap across all kinds (reports and exits are never dropped)
