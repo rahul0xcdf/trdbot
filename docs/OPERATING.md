@@ -8,7 +8,8 @@ Add the folder to your PATH to type just `trdbot`.
 ./trdbot db migrate  # once (and after updates): Neon schema (same files as the website's npm run db:migrate)
 ./trdbot doctor      # check config, keys, provider login, database, website, Telegram
 ./trdbot up          # ONE command: supervisor + engine in the background
-cd web && npm run dev   # local website → http://localhost:3000/terminal   (Engine Control: /control)
+cd web && npm run build && npm start   # local website → http://localhost:3000 (not `npm run dev`: reload loop)
+./trdbot ticks                         # watch the live NIFTY / SENSEX ticks the engine receives (--direct: Groww itself)
 ./trdbot status      # is it running, what is it doing   (--watch to refresh, --json for scripts)
 ./trdbot logs -f     # follow the log                     (--events for engine events only)
 ./trdbot down        # stop the engine and the supervisor (the website shows STOPPED)
@@ -37,8 +38,8 @@ laptop                                                     internet
 
 * Nothing connects **into** the laptop. The control API listens on 127.0.0.1 only; POSTs need
   `ENGINE_CONTROL_TOKEN` (created by `setup` / `start`, kept in `.env`).
-* Local mode: run the website on the laptop too (`cd web && npm run dev`) — the engine also posts to
-  `http://127.0.0.1:3000/api/ingest` (`[publish] local`). Use a blank `DATABASE_URL` locally:
+* Local mode: run the website on the laptop too (`cd web && npm run build && npm start`) — the engine also posts to
+  `http://127.0.0.1:3000/api/ingest` (`[publish] local`) with `WEB_INGEST_TOKEN`, which must equal the site's `INGEST_TOKEN`. Use a blank `DATABASE_URL` locally:
   `web/.env.local` points at the production database.
 
 ## Files

@@ -58,6 +58,9 @@ class Setup:
     reasons: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     key: str = ""
+    min_rr: float | None = None            # the R:R floor for THIS setup (scaled by the order flow)
+    volume_x: float | None = None          # participation that proves THIS setup (× usual volume), when it is not
+                                           # the trigger candle's own (absorption: the climax candles before it)
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -78,7 +81,10 @@ def sgn(direction: str) -> int:
 
 
 def targets(ctx, direction: str, entry: float, risk: float, min_rr: float) -> tuple[list[dict], float | None, str | None]:
-    """T1 = first valid zone edge in the way, T2 = the next; measured 2R/3R when no zone exists."""
+    """T1 = the first obstacle in the way — a valid structure zone, or (with futures volume) a zone where the
+    OPPOSITE side traded heavy volume and turned price, or a high-volume area; T2 = the next. Measured 2R/3R
+    only when nothing is in the way. The reward therefore comes from the market, not from a fixed multiple."""
+    from engine.analytics import orderflow as of
     s = sgn(direction)
     pool = ctx.zones["zones"]
     valid = [z for z in pool if z.score >= 35]
@@ -88,6 +94,9 @@ def targets(ctx, direction: str, entry: float, risk: float, min_rr: float) -> tu
     else:
         obs = sorted([z for z in valid if z.hi < entry - 0.1 * risk], key=lambda z: -z.hi)
         lv = [(z.hi, f"support {z.lo:,.0f}–{z.hi:,.0f} ({z.why})") for z in obs]
+    lv += [(p, why) for p, why in of.obstacles(getattr(ctx, "flow", None), direction, entry)
+           if (p > entry + 0.1 * risk if s > 0 else p < entry - 0.1 * risk)]
+    lv.sort(key=lambda x: x[0] if s > 0 else -x[0])
     # merge targets closer than 0.25R to each other
     out: list[dict] = []
     for p, why in lv:
@@ -164,12 +173,15 @@ class Strategy:
             s.entry, s.risk_pts = round(entry, 2), round(risk, 2)
             s.stop = {"price": round(stop, 2), "basis": stop_basis}
             if risk > 0:
-                tg, rr, note = targets(ctx, direction, entry, risk, self.min_rr)
+                from engine.analytics import orderflow as of
+                need, why = of.required_rr(getattr(ctx, "flow", None), direction, self.min_rr)
+                s.min_rr = need
+                tg, rr, note = targets(ctx, direction, entry, risk, need)
                 s.targets, s.rr = tg, rr
                 if note:
                     s.notes.append(note)
-                if rr is not None and rr < self.min_rr:
-                    s.notes.append(f"R:R to the first obstacle is 1:{rr} (< 1:{self.min_rr:g}) — no trade")
+                if rr is not None and rr < need:
+                    s.notes.append(f"R:R to the first obstacle is 1:{rr} (< 1:{need:g}; {why}) — no trade")
         if confirm_bar is not None:
             s.confirm_t = confirm_bar.isoformat()
             s.fresh = len(ctx.today5) > 0 and confirm_bar == ctx.today5.index[-1]

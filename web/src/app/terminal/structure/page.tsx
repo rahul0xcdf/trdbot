@@ -1,6 +1,6 @@
 "use client";
 import { Box, fmt, N, Pill, Table, timeIst, Tip, Unavailable, dateTimeIst } from "@/components/term/kit";
-import { TermChart } from "@/components/term/TermChart";
+import { PlanChart } from "@/components/term/PlanChart";
 import { useEngine, useTermPrefs, type Any } from "@/lib/term-data";
 
 const TFS = ["1mo", "1w", "1d", "4h", "1h", "15m", "5m"];
@@ -15,8 +15,8 @@ export default function Structure() {
   return (
     <div className="grid gap-2 xl:grid-cols-[minmax(0,1fr)_420px]">
       <div className="space-y-2">
-        <Box title={`${instrument} · 4H map (confirmed swings, trendlines, zones)`} bodyClass="p-0">
-          <TermChart inst={s} tf="4h" layers={{ zones: true, levels: true, liquidity: true, structure: true, profile: true, vwap: false, ema: false, setup: false, fills: false }} height={460} />
+        <Box title={`${instrument} · 4H map (confirmed swings, trend lines, plan levels)`} bodyClass="p-0">
+          <PlanChart inst={s} tf="4h" height={460} />
         </Box>
         <Box title="Multi-timeframe structure" bodyClass="p-0">
           <Table

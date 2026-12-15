@@ -31,7 +31,7 @@ export function EngineStatusPill({ compact = false }: { compact?: boolean }) {
     : `Engine ${s?.toLowerCase()}`;
   return (
     <Link
-      href="/engine"
+      href="/control"
       title={status?.detail ?? "Local engine status"}
       className={clsx(
         "press inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs whitespace-nowrap",

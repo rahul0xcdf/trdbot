@@ -8,6 +8,9 @@ build/
 venv/
 env/
 
+
+docs/ 
+
 # Data & secrets
 data/*.db
 # signals.db is un-ignored: CI commits it back so backtest history accumulates

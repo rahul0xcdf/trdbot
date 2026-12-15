@@ -151,7 +151,8 @@ def run(hist: History, strategy_ids: list[str] | None = None, warmup: int = 6, m
                     pending[s.id] = {"strategy": s.id, "instrument": hist.instrument, "direction": su.direction,
                                      "planned_entry": su.entry, "stop": su.stop["price"], "target": su.targets[0]["price"],
                                      "rr_planned": su.rr, "regime": ctx.regime.get("regime"),
-                                     "volatility": ctx.regime.get("volatility"), "signal_t": t.isoformat()}
+                                     "volatility": ctx.regime.get("volatility"), "signal_t": t.isoformat(),
+                                     "plan_bias": ((getattr(ctx, "plan", None) or {}).get("bias") or {}).get("label")}
                     count[s.id] = count.get(s.id, 0) + 1
                     break
         if progress and (di % 5 == 0 or di == len(sessions) - 1):

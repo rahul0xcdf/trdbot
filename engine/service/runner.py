@@ -30,7 +30,7 @@ import signal
 import threading
 import time
 import traceback
-from datetime import datetime, timedelta
+from datetime import datetime, time as dtime, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -54,6 +54,8 @@ from engine.storage import open_store
 
 LOG_DIR = Path("data/engine/logs")
 PID_FILE = Path("data/engine/engine.pid")
+# options do not trade in the pre-open and the first minutes are wide: the day's IV baseline starts here
+IV_BASE_FROM = dtime(9, 20)
 WATCH_KINDS = ("zone", "sweep", "reversal", "setup", "invalidated", "regime", "iv", "oi", "developing")
 
 
@@ -93,6 +95,7 @@ class EngineService:
         self._injected = providers is not None          # tests / replays: never swap providers
         self.live, self.history, self.chain_p, notes = providers or select(cfg.provider, log=self.log)
         self._nudged: str | None = None                  # date a "not connected" Telegram went out
+        self._replied: str | None = None                 # date the "connected" answer was checked
         self._data_degraded: dict[str, dict] = {}        # instrument → last LIVE-feed degradation alert, still open?
         for n in notes:
             self.store.log("warn", "provider", n)
@@ -110,11 +113,13 @@ class EngineService:
                              "last_analysis_ok_at": None, "cycle": 0, "errors": [], "warnings": []}
         self.states: dict[str, dict] = {}
         self.ctxs: dict = {}
+        self._bar_tries: dict = {}
         self.chains: dict = {}
         self.opt: dict[str, dict] = {}
         self.opt_first: dict[str, dict] = {}
         self.far_chains: dict[str, list] = {}          # next expiries (term structure / IV surface), every 10 min
         self.fut_series: dict[str, list[dict]] = {k: [] for k in cfg.instruments}
+        self._fut_seeded: str | None = None             # day today's futures OI was reloaded from the store
         self.timers: dict[str, float] = {}
         self.last_bar: dict[str, pd.Timestamp] = {}
         self.prev_regime: dict[str, list[str]] = {}
@@ -273,6 +278,7 @@ class EngineService:
         if self._injected or want in ("", "none", "yahoo"):
             return
         if self.live is not None:
+            self._connected_reply(now)
             expired = getattr(self.live, "token_expired", None)
             suspect = getattr(self.live, "auth_error", None) or (callable(expired) and expired(now))
             if suspect and self.due("live_probe", 60 if phase == "open" else 300):
@@ -318,10 +324,20 @@ class EngineService:
         for k in self.cfg.instruments:
             self.hub.sync_history(k, now, full=True)
         self.event("FEED", f"{p.id} live data connected", now)
-        if self._nudged == now.date().isoformat():    # only answer a "not connected" message
-            self.notify("feed", f"live|on|{now:%Y%m%d}", alerts.short(
-                f"{p.id.upper()} CONNECTED", "live data on; entries allowed once the data checks pass",
-                f"{now:%H:%M} IST"), now)
+        self._connected_reply(now)
+
+    def _connected_reply(self, now: datetime):
+        """Answer today's "not connected" Telegram once live data works, also when that message came from an
+        earlier engine process (a restart after new keys were added)."""
+        day = now.date().isoformat()
+        if self.live is None or self._replied == day:
+            return
+        self._replied = day
+        if self._nudged != day and self.store.alert_status(f"live|missing|{now:%Y%m%d}") != "sent":
+            return
+        self.notify("feed", f"live|on|{now:%Y%m%d}", alerts.short(
+            f"{self.live.id.upper()} CONNECTED", "live data on; entries allowed once the data checks pass",
+            f"{now:%H:%M} IST"), now)
 
     def _detach_live(self, err: str, now: datetime):
         try:
@@ -340,6 +356,7 @@ class EngineService:
 
     def shutdown(self, *_):
         self.stop_flag.set()
+        self.hub.wake.set()
 
     def run(self):
         from engine.service.control import ControlServer
@@ -359,6 +376,8 @@ class EngineService:
             self.run_state = "error"
             self.health["errors"] = (self.health["errors"] + [f"boot: {type(e).__name__}: {e}"])[-20:]
             self.log(f"[ERROR] boot: {e}\n{traceback.format_exc()}", level="error")
+        import threading
+        threading.Thread(target=self._live_ticks_loop, name="live-ticks", daemon=True).start()
         if self.cfg.telegram.get("commands") and self.cfg.telegram.get("token"):
             from engine.service.tgbot import CommandBot
             self.cmdbot = CommandBot(self, self.cfg.telegram["token"])
@@ -380,7 +399,15 @@ class EngineService:
                 self.send_heartbeat(ist_now())
             phase = self.cal.phase(ist_now())
             period = self.cfg.cycle_seconds if phase in ("open", "preopen") else min(60.0, self.cfg.heartbeat_every)
-            self.stop_flag.wait(max(period - (time.time() - t0), 1.0))
+            wait = max(period - (time.time() - t0), 1.0)
+            if phase == "open":                           # wake 5 s after every 5-min close
+                n = ist_now()
+                to_close = (300 - (n.minute % 5) * 60 - n.second - n.microsecond / 1e6) + 5.0
+                wait = max(min(wait, to_close), 0.5)
+            # a tick through a stop / target / trigger sets hub.wake and ends the wait at once
+            if self.hub.wake.wait(wait):
+                self.hub.wake.clear()
+                self.health["tick_wakes"] = (self.health.get("tick_wakes") or 0) + 1
         self.log("shutting down")
         self.run_state = "stopped"
         self.publish(ist_now(), offline=True)
@@ -539,9 +566,10 @@ class EngineService:
             self.reload_config()
         for k in self.cfg.instruments:
             full = resync or k not in self.hub.last_history_sync
-            if full or self.due(f"hist:{k}", 55 if phase == "open" else 600):
+            if full or self.due(f"hist:{k}", 55 if phase == "open" else 600) or self._bar_due(k, now, phase):
                 self.hub.sync_history(k, now, full=full)
         new_bar = False
+        self._seed_futures(now)
         for k in self.cfg.instruments:
             quote = self.hub.quote(k) if self.live is not None else None
             if quote is not None and quote.price is not None:
@@ -573,12 +601,16 @@ class EngineService:
                 self.ctxs[k] = ctx
                 self.health["last_structure_at"][k] = now.isoformat()
             ctx = self.ctxs[k]
+            if not fresh_bar and phase in ("open", "preopen"):
+                self._replan_live(k, ctx, now)
             if len(b5):
                 hi = float(b5["High"].iloc[-1])
                 lo = float(b5["Low"].iloc[-1])
                 px = quote.price if quote is not None and quote.price else float(b5["Close"].iloc[-1])
                 self._handle_exits(k, self.book.manage(k, px, max(hi, px), min(lo, px), now, self.chains.get(k),
-                                                       bar_close=bar_close_time(b5.index[-1], "5m")), now)
+                                                       bar_close=bar_close_time(b5.index[-1], "5m"),
+                                                       flow=getattr(ctx, "flow", None),
+                                                       tick_range=lambda since, k=k: self.hub.tick_range(k, since)), now)
             self.prev_status.setdefault(k, ctx.status.value)
             if phase == "open" and ctx.status.value != self.prev_status[k]:
                 was, isnow = self.prev_status[k], ctx.status.value
@@ -587,12 +619,121 @@ class EngineService:
                 self.prev_status[k] = isnow
         if new_bar:
             self.evaluate(now, phase)
+        self._set_watch()
         self._risk_limits(now)
         self.health["last_cycle_at"] = now.isoformat()
+        self._tick_prices()
         if new_bar or self.due("pulse", self.cfg.publish_every):
             self.publish(now)
 
+    def _replan_live(self, k: str, ctx, now: datetime):
+        """Between candle closes, re-plan against the newest stream tick: same 4H/1H/30m structure and levels,
+        but support/resistance roles, the nearest triggers and the no-trade band follow the live price (a gap at
+        the open re-plans at 09:15 instead of 09:20; a level crossed mid-candle flips role at once)."""
+        tk = self.hub.last_tick.get(k)
+        if not tk or not tk[1] or not getattr(ctx, "plan", None) or "bias" not in ctx.plan:
+            return
+        px = float(tk[1])
+        if abs(px - float(ctx.plan.get("price") or 0)) < 0.5:
+            return
+        from engine import plan as planmod
+        try:
+            ctx.plan = planmod.build(ctx, price=px, at=tk[0])
+        except Exception as e:  # keep the last plan
+            self.log(f"[WARN] live re-plan {k}: {e}")
+            return
+        if self.states.get(k) is not None:
+            self.states[k]["plan"] = ctx.plan
+
+    def _bar_due(self, k: str, now: datetime, phase: str) -> bool:
+        """Fetch candles right after each 5-min close (+5 s) until the just-closed bar is in, instead of waiting
+        for the 55-s history cadence — a setup that confirms on a close is acted on within seconds."""
+        if phase != "open":
+            return False
+        b = now.replace(second=0, microsecond=0)
+        b = b - timedelta(minutes=b.minute % 5)
+        if (now - b).total_seconds() < 5:
+            return False
+        want = b - timedelta(minutes=5)                 # open time of the bar that just closed
+        last = self.hub.mem.get((k, "5m"))
+        have = last.index[-1] if last is not None and len(last) else None
+        if have is not None and have >= want:
+            return False
+        tries = self._bar_tries.get(k)
+        if tries and tries[0] == b and (tries[1] >= 6 or time.time() - tries[2] < 8):
+            return False
+        n = tries[1] + 1 if tries and tries[0] == b else 1
+        self._bar_tries[k] = (b, n, time.time())
+        return True
+
+    def _set_watch(self):
+        """Prices whose crossing wakes the loop at once: open positions' stops and targets, and the day
+        plan's triggers (so the chart and the decision see the break on that tick, not 20 s later)."""
+        for k in self.cfg.instruments:
+            lv: list[float] = []
+            for p in self.book.open_positions():
+                if p.get("instrument") == k:
+                    lv += [p.get("stop_spot"), p.get("target_spot")]
+            ctx = self.ctxs.get(k)
+            for sc in ((getattr(ctx, "plan", None) or {}).get("scenarios") or []) if ctx is not None else []:
+                lv.append(sc.get("trigger"))
+            self.hub.watch[k] = [float(x) for x in lv if x is not None]
+
+    def _live_ticks_loop(self):
+        """Hosted website: the latest tick of each instrument → ops.service_state['live_ticks'] once a second
+        while the market is open (the local website streams them from /ticks instead)."""
+        last = None
+        while not self.stop_flag.is_set():
+            try:
+                if self.cal.phase(ist_now()) in ("open", "preopen", "post"):
+                    snap = {k: {"p": round(float(v[1]), 2), "t": v[0].isoformat()} for k, v in self.hub.last_tick.items()}
+                    if snap and snap != last:
+                        self.store.set_state("live_ticks", {"at": ist_now().isoformat(), "ticks": snap,
+                                                            "count": dict(self.hub.tick_count)})
+                        last = snap
+            except Exception as e:  # never kill the engine over a display feed
+                self.log(f"[WARN] live ticks: {e}")
+            self.stop_flag.wait(1.0)
+
+    def _seed_futures(self, now: datetime):
+        """After a restart, reload today's futures OI samples from the store: the OI strategies need ≥ 6
+        samples, and the series used to start from empty at every restart."""
+        day = now.date().isoformat()
+        if self._fut_seeded == day:
+            return
+        self._fut_seeded = day
+        load = getattr(self.store, "futures_today", None)
+        for k in self.cfg.instruments:
+            if load is None or (self.fut_series.get(k) and self.fut_series[k][0]["t"][:10] == day):
+                continue
+            try:
+                self.fut_series[k] = load(k, now.date())[-400:]
+            except Exception as e:
+                self.log(f"[WARN] futures OI reload {k}: {e}")
+
+    def _tick_prices(self):
+        """The state's price is set at each 5-min evaluation; between them show the latest tick, so the
+        status, website and reports do not sit on a price up to 5 minutes (or, before the first candle of
+        the day, the whole pre-open) old."""
+        for k, s in self.states.items():
+            tk = self.hub.last_tick.get(k)
+            if not s or not tk or not tk[1]:
+                continue
+            ts, px = tk
+            try:
+                if ts <= datetime.fromisoformat(s.get("price_at") or s["t"]):
+                    continue
+            except (KeyError, TypeError, ValueError):
+                continue
+            px = float(px)
+            s["price"], s["price_at"] = round(px, 2), ts.isoformat()
+            prev = s.get("prev_close")
+            if prev:
+                s["change"], s["change_pct"] = round(px - prev, 2), round((px - prev) / prev * 100, 2)
+
     def _refresh_chain(self, k: str, now: datetime, quote):
+        # open positions' strikes get a live bid too, however far price has moved from them
+        self.hub.quote_extra[k] = {float(p["strike"]) for p in self.book.open_positions() if p.get("instrument") == k}
         # the hub's cache must be younger than the refresh period, or every other refresh reused the old chain
         ch = self.hub.chain(k, now, max_age_s=max(self.cfg.chain_every - 5.0, 10.0))
         if ch is None:
@@ -618,21 +759,26 @@ class EngineService:
                         self.log(f"[WARN] chain {k} {exp}: {e}")
                 self.far_chains[k] = far
             # carry from the future over ITS life, applied to every expiry (weekly + far chains)
-            a = oa.analyse(ch, spot, now, inst.strike_step, inst.lot, fwd=None,
+            first = self.opt_first.get(k) or {}
+            first = first if first.get("t", "")[:10] == now.date().isoformat() else None
+            a = oa.analyse(ch, spot, now, inst.strike_step, getattr(ch, "lot", None) or inst.lot, fwd=None,
                            other_chains=self.far_chains.get(k),
-                           prev=prev, first_today=self.opt_first.get(k), iv_history=self.store.iv_history(k),
+                           prev=prev, first_today=first, iv_history=self.store.iv_history(k),
                            daily=fr.df("1d"), intraday=fr.df("5m"),
                            r=self.cfg.contract.r, q=self._carry(k, now))
             if a is None:
                 return
-            if (self.opt_first.get(k) or {}).get("t", "")[:10] != now.date().isoformat():
+            if first is None and self.cal.phase(now) == "open" and now.time() >= IV_BASE_FROM:
                 self.opt_first[k] = {"t": a["t"], "atm_iv": a["atm_iv"]}
             self.opt[k] = a
             if ctx is not None:
                 ctx.options = a
-            self.store.put_option_metrics(k, oa.metrics_row(a))
-            if self.due(f"chainsnap:{k}", 300):
-                self.store.put_chain(k, ch, a["rows"])
+            # options do not trade in the pre-open: those prices are the previous close against today's spot,
+            # so they are not stored (they drew a false IV spike at the start of the IV-over-time chart)
+            if self.cal.phase(now) != "preopen":
+                self.store.put_option_metrics(k, oa.metrics_row(a))
+                if self.due(f"chainsnap:{k}", 300):
+                    self.store.put_chain(k, ch, a["rows"])
             self._option_alerts(k, a, now)
         except Exception as e:
             self.log(f"[WARN] option analytics {k}: {e}")
@@ -786,7 +932,8 @@ class EngineService:
             if len(b5):
                 px = float(b5["Close"].iloc[-1])
                 # FIX (audit bug 1): exits caused by an invalidation are handled like every other exit
-                self._handle_exits(k, self.book.manage(k, px, px, px, now, self.chains.get(k), invalidated_keys=invalid), now)
+                self._handle_exits(k, self.book.manage(k, px, px, px, now, self.chains.get(k), invalidated_keys=invalid,
+                                                       flow=getattr(ctx, "flow", None)), now)
 
     def _handle_exits(self, k: str, events: list[dict], now: datetime):
         label = f"{now:%H:%M} IST"
@@ -911,6 +1058,43 @@ class EngineService:
                 and self.store.get_state(f"report_done|weekly|{day}") is None:
             self.store.set_state(f"report_done|weekly|{day}", now.isoformat())
             self._report("weekly", now)
+        # the website's Markets → Stocks radar (modules/stocks.py; the old GitHub job is off since 14 Dec)
+        for slot, start, until in (("morning", "08:30", "09:10"), ("evening", "18:00", "23:00")):
+            if start <= hm <= until and self.store.get_state(f"stocks_done|{slot}|{day}") is None:
+                self.store.set_state(f"stocks_done|{slot}|{day}", now.isoformat())
+                self.stock_radar(slot)
+
+    def stock_radar(self, slot: str = "manual") -> bool:
+        """Rebuild the F&O stock radar in a background thread (it downloads ~200 stocks' daily candles) and store
+        it where both websites read it (desk_state 'stocks'). Never blocks the trading loop."""
+        if getattr(self, "_stocks_busy", False):
+            return False
+        self._stocks_busy = True
+
+        def work():
+            try:
+                from engine.clock import now as ist_now_
+                from modules import stocks
+                t0 = time.time()
+                payload = stocks.build(ist_now_(), session={"morning": "premarket", "evening": "evening"}.get(slot, "manual"))
+                if not payload.get("ok"):
+                    self.log(f"[WARN] stock radar: {payload.get('reason')}")
+                    return
+                put = getattr(self.store, "put_desk_doc", None)
+                if put is None:
+                    self.log("[WARN] stock radar: this store cannot hold website documents")
+                    return
+                from modules.publish import clean          # NaN / numpy → JSON-safe (jsonb rejects NaN)
+                put("stocks", payload.get("generated_at") or ist_now_().isoformat(), clean(payload))
+                self.event("STOCKS", f"stock radar rebuilt ({slot}, {time.time() - t0:.0f}s)", ist_now_())
+            except Exception as e:  # the radar is a side page; never let it touch trading
+                self.log(f"[WARN] stock radar: {type(e).__name__}: {e}")
+            finally:
+                self._stocks_busy = False
+
+        import threading
+        threading.Thread(target=work, name="stock-radar", daemon=True).start()
+        return True
 
     def _report(self, kind: str, now: datetime, manual: bool = False) -> dict:
         from engine import reports as rp

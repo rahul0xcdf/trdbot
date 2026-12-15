@@ -55,6 +55,8 @@ class MarketContext:
     liquidity: dict = field(default_factory=dict)  # engine/analytics/liquidity.build
     options: dict | None = None                    # engine/analytics/options.analyse (set by the service)
     vwap_basis: str = "equal weights"              # real volume | proxy ETF volume | equal weights (TWAP)
+    flow: dict = field(default_factory=dict)       # engine/analytics/orderflow.summary (futures volume, delta, zones)
+    plan: dict = field(default_factory=dict)       # engine/plan.build: 4H/1H/30m bias, S/R levels, both-side scenarios
 
     @property
     def minutes(self) -> int:
@@ -118,9 +120,11 @@ def build(frames, t: datetime, chain=None, futures_oi=None, vix=None, price: flo
         atr_5m=atr(b5.tail(60)) if len(b5) else 0.0, atr_15m=atr(f15.tail(60)) if len(f15) else 0.0,
         today5=today5, today15=today15, prev=prev, prev_va=prev_va, cpr=cpr, vwap=vw, vwap_sd=vsd, or30=or30,
         real_volume=real_vol, chain=chain, futures_oi=futures_oi, vix=vix, other=other or {},
-        vwap_basis="real volume" if real_vol else "proxy ETF volume" if proxy_vol else "equal weights (TWAP)")
+        vwap_basis=("futures volume" if real_vol and "Delta" in today5.columns else "real volume") if real_vol
+        else "proxy ETF volume" if proxy_vol else "equal weights (TWAP)")
     from engine import opening, regime
-    from engine.analytics import indicators as ia, liquidity as la, volume_profile as vpa
+    from engine.analytics import indicators as ia, liquidity as la, orderflow as of, volume_profile as vpa
+    ctx.flow = of.summary(ctx)
     ctx.regime = regime.classify(ctx)
     ctx.opening = opening.analyse(ctx)
     h1 = frames.df("1h")
@@ -133,6 +137,11 @@ def build(frames, t: datetime, chain=None, futures_oi=None, vix=None, price: flo
     anchor = s1h.pivots[-1]["t"] if s1h and s1h.pivots else None
     ctx.profile = vpa.build(b5.tail(6 * 75), t, zb["atr_d"], anchor_t=anchor)
     ctx.liquidity = la.build(ctx)
+    from engine import plan as planmod
+    try:
+        ctx.plan = planmod.build(ctx)
+    except Exception as e:  # the plan is a map; never let it stop the cycle
+        ctx.plan = {"error": f"{type(e).__name__}: {e}"}
     return ctx
 
 

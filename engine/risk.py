@@ -70,7 +70,7 @@ def daily_limit_hit(cfg: RiskConfig, day: DayState) -> bool:
 
 
 def check(cfg: RiskConfig, day: DayState, instrument: str, contract: dict | None, lot: int,
-          setup_rr: float | None, open_exposure: float = 0.0) -> dict:
+          setup_rr: float | None, open_exposure: float = 0.0, min_rr: float | None = None) -> dict:
     out = {"ok": False, "lots": 0, "reasons": [], "budget": round(cfg.capital * cfg.risk_pct / 100, 2),
            "config": {"capital": cfg.capital, "risk_pct": cfg.risk_pct, "max_daily_loss_pct": cfg.max_daily_loss_pct}}
     daily_limit = cfg.capital * cfg.max_daily_loss_pct / 100
@@ -86,8 +86,9 @@ def check(cfg: RiskConfig, day: DayState, instrument: str, contract: dict | None
         out["reasons"].append(f"{day.consecutive_losses} losses in a row — stand aside")
     if instrument in day.open_positions:
         out["reasons"].append(f"already in a {instrument} position")
-    if setup_rr is None or setup_rr < cfg.min_rr:
-        out["reasons"].append(f"R:R 1:{setup_rr} below the 1:{cfg.min_rr:g} minimum")
+    need = cfg.min_rr if min_rr is None else min_rr       # the setup's own floor (scaled by the order flow)
+    if setup_rr is None or setup_rr < need:
+        out["reasons"].append(f"R:R 1:{setup_rr} below the 1:{need:g} minimum")
     m = (contract or {}).get("model")
     if not contract or not m:
         out["reasons"].append("no priced contract")

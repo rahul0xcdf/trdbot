@@ -74,13 +74,22 @@ pending in memory, is retried every cycle and is shown as pending. Same `schema_
 
 `/api/engine`, `/api/engine/status`, `/api/engine/stream` now read `ops.engine_documents` (fallback: old `desk_state`).
 
-## 5. Pages (`/terminal`, dark Bloomberg-style, real engine data only)
+## 5. Pages (reworked 15 Dec 2026 — one source: the engine)
 
-Overview · Live Terminal (watchlist / chart / decision / tape-alerts-positions-trades-events, panel + layer toggles
-saved per browser) · Market Structure · Liquidity Map · Volume Profile · Options Chain · Options Analytics ·
-Order Flow · Signals · Strategies · Paper Trading · Backtesting · Reports · News & Events · Performance · Settings ·
-Engine Control (`/control`). Every major metric has a glossary tooltip; unavailable data is labelled with the reason.
-The classic pages (`/`, `/desk`, …) are unchanged and still show the old GitHub-Actions system.
+**Classic site** (rounded-card design) — 5 pages; Today / Chart / Trades from the engine, plus `/markets`
+(Stocks radar — rebuilt by the engine at 08:30 and 18:00, `POST /stocks` on the control port for now — Global,
+Sectors heatmap, Watchlist; Yahoo prices go through web/api/yf.py, which `trdbot up` starts on 127.0.0.1:5328): `/` Today (live prices, the 4H/1H/30m plan,
+clean chart, what the engine is doing, paper P&L, today's trades, Telegram alerts) · `/charts` Chart (4H / 1H / 30m /
+15m / 5m; support/resistance, trend lines, HH/HL/LH/LL, the engine's entries/exits with entry/SL/target lines; the
+forming candle moves with every tick) · `/paper` Trades · `/markets` · `/terminal`. The other classic pages (desk,
+plan/setups, flow, report, events, news, history, performance, settings, engine) were removed; their URLs redirect
+(web/next.config.ts) — detail views live in the terminal.
+
+**Terminal** (`/terminal`, dense) — unchanged pages, except the Live Terminal and Market Structure charts now draw
+price action only (the same clean chart) and the Live Terminal shows the plan panel. Engine Control: `/control`.
+
+Prices: the local site streams every Groww tick from the engine (`/api/live/stream` → control API `/ticks`, SSE);
+the hosted site polls `/api/live` (the engine writes `ops.service_state['live_ticks']` once a second in market hours).
 
 ## 6. Telegram
 
@@ -139,8 +148,12 @@ cd web && npm run dev  # local website → http://localhost:3000/terminal  and  
    then everything runs in research mode and no paper trade can open. The Groww stream subscribes index values
    only (no option / futures ticks); option bid/ask comes from per-strike quotes (ATM ± 2); bid/ask quantities are
    not populated by the current adapters.
-2. **Index volume does not exist.** VWAP uses the ETF proxy (labelled), relative-volume checks and
-   VOLUME_EXPANSION_BREAKOUT are "unavailable" on index data until a futures-volume feed is wired in.
+2. **Index volume does not exist — futures volume stands in (since 14 Dec 2026).** With the Groww feed the
+   DataHub joins the front-month futures contract's 5-min / 1-min candles onto the index candles
+   (`engine/analytics/orderflow.py`): VWAP is volume-weighted, relative volume and VOLUME_EXPANSION_BREAKOUT work,
+   and every bar carries an ESTIMATED buy − sell delta (close location of the 1-min futures candles — the exchange
+   does not publish the aggressor side). SENSEX futures trade thinly, so its delta is noisier. Futures candles are
+   kept in memory only (refetched on start); backtests and replays on stored candles do not have them.
 3. **Backtests are on the underlying, ~35–40 sessions (Yahoo).** No strategy is PROMOTED; options-level backtests
    need expired-option history (e.g. Dhan Data API — docs/PROJECT_OVERVIEW.md §9).
 4. **Strategies:** the 14 original strategies keep their own rules; the new shared gates (HTF, zone, volume,
@@ -152,6 +165,60 @@ cd web && npm run dev  # local website → http://localhost:3000/terminal  and  
 7. **Website:** no automated UI tests; classic pages still use Yahoo + browser calculations (old system). Engine
    control works only on the local website by design.
 8. **Old GitHub Actions** (reports, timer chain, watchdog, Live Desk) are still active — see §11.
+
+## 10b. Order flow and a variable R:R (14 Dec 2026)
+
+Why: on 14 Dec the engine bought a NIFTY 25,900 CE at 10:15 (OPENING_RANGE_FAILURE, R:R 1:1.59, target 25,986)
+while sellers controlled the session (estimated futures delta −127k of 706k); its target sat inside the morning's
+selling, price turned at 25,947 and the stop hit at 11:00 (−₹1,230). The trades that worked that day were the
+absorption at 25,800 (12:05–12:15: ~4× usual volume could not extend the low) and the rejection under 25,900.
+
+What changed:
+- **Volume zones** (`orderflow.summary` → `ctx.flow`): 5-min turns on ≥ the usual volume that moved price
+  ≥ 12 % of the daily ATR (SELLERS above / BUYERS below, today and the previous session, dropped when a close goes
+  through them) and today's high-volume areas, labelled by the side whose delta won there.
+- **Targets come from the market:** T1 = the nearest obstacle — structure zone, the OPPOSITE side's volume zone or a
+  high-volume area (`strategies/base.targets`).
+- **The R:R floor is not fixed:** `risk.min_rr` (1.5) is the base; against the session flow it is +0.5 (2.0), with
+  the session flow (and the last 30 min not against) −0.3 (1.2) — `orderflow.required_rr`, shown in the RISK/REWARD
+  gate.
+- **ORDER FLOW gate:** no long inside a live seller zone (no short inside a buyer zone); no trade whose trigger
+  candle was hit hard by the other side (delta ≤ −30 % of its volume).
+- **VOLUME_ZONE_REVERSAL** (16th strategy): rejection at a seller / buyer zone or high-volume area with delta, or
+  absorption at a new session extreme (≥ 1.8× usual volume over 3 candles, price cannot extend, last candle closes
+  in its upper / lower 40 %).
+- **Exits:** at T1 a single-lot paper position rolls to T2 and locks half the move when the last candle's delta
+  still presses ≥ 20 % in its favour (`paper.flow_extend`); otherwise it exits at T1 as before.
+- Replay of 14 Dec with these rules: the 10:15 long is refused (0.34× volume; R:R 1:0.19 into the seller zone
+  25,927–25,950); the 25,800 absorption long (12:20, R:R 1:2.3 against a 2.0 floor) and the 25,885 short under the
+  sellers' area (12:45, R:R 1:1.73) reach the option-contract check. One day is an illustration, not evidence:
+  the thresholds are round numbers chosen before looking at more days, and need forward results.
+- Fixed with it: a numpy boolean could pass any hard gate (`ok is not False`); forward-test ids collided when two
+  setups of one strategy confirmed in the same second; a trailed stop was lost on restart.
+
+## 10c. Day plan, PLAN_LEVEL, tick fast path, data fixes (15 Dec 2026)
+
+Why: on 14 Dec the website's Plan page (old GitHub-Actions snapshot, daily/weekly trend) said bullish while 4H and
+1H were making lower highs and the day sold off; the website and the terminal showed different data.
+
+- `engine/plan.py`: bias from 4H (×3) / 1H (×2) / 30m (×1) swing structure (≥ +3 bullish, ≤ −3 bearish, else
+  two-sided; daily = context only), S/R levels = clustered confirmed 4H/1H/30m swings + PDH/PDL (nearest 3 each
+  side), both-side scenarios (15m break; with-bias pullback rejection), targets = the next levels. Published as
+  `instruments[k].plan`; `instruments[k].chart[tf]` = swings + trend lines per timeframe. Telegram 8:45 / opening /
+  EOD use the same plan.
+- `PLAN_LEVEL` (17th strategy, `engine/strategies/plan_level.py`): acts on the 5-min close that completes a 15-min
+  candle through a plan level (bias direction, both ways when two-sided) or a with-bias rejection at the nearest
+  opposing level. Backtest 33 sessions (Oct 23 – Dec 14, after 6 warm-up): NIFTY 13 trades, 54 % wins, +2.69R net,
+  PF 1.41; SENSEX 14 trades, 64 % wins, +3.96R net, PF 1.85. Small sample — watch forward results.
+- Tick fast path: every stream tick is logged (`DataHub.tick_range`), a tick through an open position's stop /
+  target or a plan trigger wakes the loop at once (`hub.wake`), stops/targets see every tick since the entry, the
+  loop also wakes 5 s after each 5-min close and fetches that candle until it is in (`runner._bar_due`).
+- Data fixes: (1) Groww 1h candles are clock-aligned (10:00 …) and lose the first hour; mixed with Yahoo's 09:15
+  bars they gave two interleaved 1h series → 1h/4h structure was wrong. 1h is now rebuilt from 5m for every day
+  the 5m covers, and only NSE-aligned provider bars are used for older days. (2) Groww's daily candle fetched after
+  midnight carried a different High/Low (NIFTY 14 Dec low 25,539 vs 25,798 in its own 5m/1h) → PDH/PDL wrong.
+  Daily O/H/L now come from the day's 5m candles, the official close from the daily bar. Tests:
+  tests/qengine/test_plan_live.py.
 
 ## 11. Remaining steps before live-feed paper trading (need you)
 

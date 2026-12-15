@@ -135,6 +135,10 @@ class MemoryStore(StoreBase):
     def put_futures(self, instrument, s):
         self.futures.append({"instrument": instrument, **s})
 
+    def futures_today(self, instrument, day):
+        return [{k: v for k, v in f.items() if k != "instrument"} for f in self.futures
+                if f["instrument"] == instrument and str(f["t"])[:10] == day.isoformat()]
+
     # signals
     def put_signal(self, sig, t):
         state = sig.get("state") or sig.get("status")
@@ -225,6 +229,8 @@ class MemoryStore(StoreBase):
             if p and p["status"] == "open":
                 p.update(mark_premium=m["mark_premium"], unrealized=m["unrealized"], marked_at=m["marked_at"],
                          trail_spot=m.get("trail_spot"))
+                if m.get("target_spot") is not None:
+                    p["target_spot"] = m["target_spot"]
 
     def open_positions(self):
         return [dict(p) for p in self.positions.values() if p["status"] == "open"]

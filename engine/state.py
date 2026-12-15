@@ -19,7 +19,7 @@ from engine import __version__
 from engine.options import pricing
 from modules import indicators
 
-BARS_KEEP = {"5m": 375, "15m": 250, "1h": 420, "4h": 160, "1d": 250}
+BARS_KEEP = {"5m": 375, "15m": 250, "30m": 200, "1h": 420, "4h": 160, "1d": 250}
 
 
 def _r(x, nd=2):
@@ -122,6 +122,7 @@ def instrument_state(ctx, dec: dict, chain=None, futures: dict | None = None, qu
         "vwap": [[int(t.timestamp()), _r(v)] for t, v in ctx.vwap.items()] if len(ctx.vwap) else [],
         "vwap_sd": _r(ctx.vwap_sd), "vwap_basis": ctx.vwap_basis,
         "volume_source": "real" if ctx.real_volume else "none",
+        "flow": getattr(ctx, "flow", None) or {},
         "indicators": ctx.indicators, "profile": ctx.profile, "liquidity": ctx.liquidity,
         "options": _options_public(ctx.options),
         "ema15": {"ema20": [[int(t.timestamp()), _r(v)] for t, v in e20.tail(250).items()] if e20 is not None else [],
@@ -133,10 +134,19 @@ def instrument_state(ctx, dec: dict, chain=None, futures: dict | None = None, qu
                   "note": ("Zones are decision points, not bounce levels: over 2 years of NIFTY/SENSEX data, "
                            "zones held no more often than random prices once touched (docs/ENGINE_STATUS.md).")},
         "trendlines": tl, "levels": lv, "regime": ctx.regime, "opening": ctx.opening, "decision": dec,
+        "plan": ctx.plan, "chart": _chart_map(ctx),
         "chain": chain_summary(chain, price, __import__("engine.instruments", fromlist=["get"]).get(ctx.instrument).strike_step,
                                ctx.t.to_pydatetime()) if chain is not None else None,
         "futures": futures,
     }
+
+
+def _chart_map(ctx) -> dict:
+    from engine import plan as planmod
+    try:
+        return planmod.chart_map(ctx)
+    except Exception as e:  # drawing aids only
+        return {"error": f"{type(e).__name__}: {e}"}
 
 
 def _options_public(a: dict | None) -> dict | None:

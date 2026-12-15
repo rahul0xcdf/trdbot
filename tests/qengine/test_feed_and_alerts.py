@@ -241,3 +241,172 @@ def test_refusal_names_the_daily_loss_allowance_when_that_is_the_limit():
     assert not after_loss["ok"]
     why = " ".join(after_loss["reasons"])
     assert "DAILY LOSS ALLOWANCE" in why and "₹1,500 left" in why and "per-trade budget" not in why
+
+
+# ── 14 Dec market open: stale price, pre-open IV baseline, "connected" after a restart ──────────────
+
+def test_connected_reply_answers_a_nudge_sent_by_the_previous_engine_process(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    from engine.service import runner
+    store = MemoryStore()
+    store.put_alert("live|missing|20261214", "feed", "GROWW NOT CONNECTED", "sent")   # before the restart
+    svc = _service(monkeypatch, store)
+    svc._injected = False
+    svc.cfg.provider = "groww"
+    b5, h1, d1 = synth.history(30)
+    monkeypatch.setattr(runner, "make_provider", lambda n: FakeLive(ok=True) if n == "groww" else FakeHistory(b5, h1, d1))
+    t = datetime(2026, 12, 14, 9, 1, tzinfo=IST)
+    svc.live_check(t, "preopen")
+    assert svc.mode == "live" and "live|on|20261214" in store.alerts
+    del store.alerts["live|on|20261214"]
+    svc.live_check(t + timedelta(minutes=1), "preopen")
+    assert "live|on|20261214" not in store.alerts                  # checked once a day
+
+
+def test_no_connected_reply_without_a_nudge(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    from engine.service import runner
+    store = MemoryStore()
+    svc = _service(monkeypatch, store)
+    svc._injected = False
+    svc.cfg.provider = "groww"
+    b5, h1, d1 = synth.history(30)
+    monkeypatch.setattr(runner, "make_provider", lambda n: FakeLive(ok=True) if n == "groww" else FakeHistory(b5, h1, d1))
+    svc.live_check(datetime(2026, 12, 14, 7, 0, tzinfo=IST), "closed")
+    assert svc.mode == "live" and not [k for k in store.alerts if k.startswith("live|")]
+
+
+def test_iv_alert_baseline_ignores_the_pre_open_chain(monkeypatch, tmp_path):
+    """Options do not trade in the pre-open: an IV from the previous close against today's spot is no baseline
+    (14 Dec: a false "NIFTY IV CRUSH -4.1 pts" at 09:16)."""
+    monkeypatch.chdir(tmp_path)
+    from engine.service import runner
+    store = MemoryStore()
+    svc = _service(monkeypatch, store)
+    day = datetime(2026, 12, 14, tzinfo=IST)
+
+    class Ch:
+        spot, expiry, legs, received_at = 25900.0, "2026-12-15", [1], day
+
+    ivs = iter([23.1, 19.0, 19.2, 15.0])
+
+    def analyse(ch, spot, now, *a, first_today=None, **k):
+        iv = next(ivs)
+        return {"t": now.isoformat(), "atm_iv": iv, "status": "LIVE", "rows": [], "oi_moves": [],
+                "iv_change_day": round(iv - first_today["atm_iv"], 2) if first_today else None}
+
+    monkeypatch.setattr(svc.hub, "chain", lambda *a, **k: Ch())
+    monkeypatch.setattr(svc.hub, "expiries", lambda *a, **k: [])
+    monkeypatch.setattr(svc.hub, "frames", lambda *a, **k: type("F", (), {"df": lambda self, tf: None})())
+    monkeypatch.setattr(runner.oa, "analyse", analyse)
+    monkeypatch.setattr(runner.oa, "metrics_row", lambda a: {})
+    monkeypatch.setattr(store, "put_chain", lambda *a, **k: None)
+    monkeypatch.setattr(store, "put_option_metrics", lambda *a, **k: None)
+    svc.ctxs.clear()
+    iv_alerts = lambda: [k for k in store.alerts if k.startswith("iv|")]
+    for hh, mm in ((9, 5), (9, 16), (9, 21)):
+        svc._refresh_chain("NIFTY", day.replace(hour=hh, minute=mm), None)
+        assert not iv_alerts()
+    assert svc.opt_first["NIFTY"]["atm_iv"] == 19.2              # first settled chain after the open
+    svc._refresh_chain("NIFTY", day.replace(hour=9, minute=40), None)
+    assert iv_alerts() == ["iv|NIFTY|20261214|CRUSH"]            # a real move from the settled baseline
+
+
+def test_price_follows_ticks_between_5min_evaluations(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    store = MemoryStore()
+    svc = _service(monkeypatch, store)
+    now = datetime(2026, 12, 10, 14, 0, tzinfo=IST)
+    svc.hub.sync_history("NIFTY", now, full=True)
+    svc.cycle(now, force=True)
+    s = svc.states["NIFTY"]
+    p0, prev = s["price"], s.get("prev_close")
+    svc.hub.last_tick["NIFTY"] = (now + timedelta(minutes=2), p0 + 40)
+    svc._tick_prices()
+    assert s["price"] == round(p0 + 40, 2)
+    if prev:
+        assert s["change_pct"] == round((p0 + 40 - prev) / prev * 100, 2)
+    assert svc.heartbeat()["instruments"]["NIFTY"]["price"] == round(p0 + 40, 2)
+    svc.hub.last_tick["NIFTY"] = (now + timedelta(minutes=1), 1.0)   # older than the price shown: ignored
+    svc._tick_prices()
+    assert s["price"] == round(p0 + 40, 2)
+
+
+def test_before_0930_the_decision_says_it_waits_for_candles_not_research_mode(monkeypatch, tmp_path):
+    """09:16 on a live feed: the newest closed candle is the previous session's (HISTORICAL), which is the
+    normal wait for today's first candles, not "research mode"."""
+    monkeypatch.chdir(tmp_path)
+    store = MemoryStore()
+    svc = _service(monkeypatch, store)
+    b5, _, _ = synth.history(30)
+    nxt = b5.index[-1].date() + timedelta(days=1)
+    while nxt.weekday() >= 5:
+        nxt += timedelta(days=1)
+    now = datetime(nxt.year, nxt.month, nxt.day, 9, 16, tzinfo=IST)
+    svc.hub.sync_history("NIFTY", now, full=True)
+    svc.cycle(now, force=True)
+    d = svc.states["NIFTY"]["decision"]
+    assert svc.states["NIFTY"]["status"] == "HISTORICAL"
+    assert d["headline"] == "NO TRADE — waiting for the first candles (09:30)"
+    gate = next(g for g in d["gates"] if g["gate"] == "DATA QUALITY")
+    assert "09:30" in gate["detail"] and "research" not in gate["detail"]
+
+
+# ── 14 Dec: option bid/ask from Groww's market depth ─────────────────────────
+
+def test_groww_bid_ask_come_from_depth_when_the_flat_fields_are_null():
+    q = {"bid_price": None, "offer_price": None, "last_price": 103.8,
+         "depth": {"buy": [{"price": 106.1, "quantity": 130}, {"price": 106.05, "quantity": 65}],
+                   "sell": [{"price": 0, "quantity": 0}, {"price": 106.35, "quantity": 260}]}}
+    assert gw.top_of_book(q) == (106.1, 106.35)                       # empty level skipped
+    assert gw.top_of_book({"bid_price": 10.0, "offer_price": 10.5}) == (10.0, 10.5)
+    assert gw.top_of_book({"depth": {}}) == (None, None)
+
+
+def test_groww_chain_quotes_open_position_strikes_too(monkeypatch):
+    from engine.types import Quote
+    p = gw.GrowwProvider.__new__(gw.GrowwProvider)
+    strikes = {str(s): {"CE": {"trading_symbol": f"N{s}CE", "ltp": 10.0}, "PE": {"trading_symbol": f"N{s}PE", "ltp": 10.0}}
+               for s in range(25500, 26501, 50)}
+    p._call = lambda fn, what: {"underlying_ltp": 25950.0, "strikes": strikes}
+    p.api = None
+    p.lot_size = lambda u, e: 65
+    asked = []
+
+    def quote(instrument, sym, exch, seg):
+        asked.append(sym)
+        return Quote(instrument, 11.0, "groww", DataStatus.LIVE, datetime.now(IST), bid=10.9, ask=11.1)
+
+    p.quote = quote
+    ch = p.option_chain("NIFTY", "2026-12-15", extra_strikes=[25600.0])
+    assert "N25600CE" in asked and "N25600PE" in asked                # 350 points away: still quoted
+    assert ch.leg(25600, "CE").bid == 10.9 and ch.leg(25950, "PE").ask == 11.1
+    assert ch.lot == 65 and len(asked) == 12                          # ATM±2 (10) + the open strike (2)
+
+
+def test_futures_oi_series_survives_a_restart(monkeypatch, tmp_path):
+    """The OI strategies need ≥ 6 futures OI samples; a restart used to start the series from empty."""
+    monkeypatch.chdir(tmp_path)
+    store = MemoryStore()
+    day = datetime(2026, 12, 14, 9, 15, tzinfo=IST)
+    for i in range(8):
+        store.put_futures("NIFTY", {"t": (day + timedelta(minutes=i)).isoformat(), "price": 26000.0 + i, "oi": 180000 + i})
+    store.put_futures("NIFTY", {"t": (day - timedelta(days=3)).isoformat(), "price": 1.0, "oi": 1})   # another day
+    svc = _service(monkeypatch, store)
+    svc._seed_futures(day + timedelta(minutes=40))
+    assert len(svc.fut_series["NIFTY"]) == 8 and svc.fut_series["NIFTY"][-1]["price"] == 26007.0
+    svc.fut_series["NIFTY"].append({"t": (day + timedelta(minutes=41)).isoformat(), "price": 1, "oi": 1})
+    svc._seed_futures(day + timedelta(minutes=42))                  # once a day: no reload over live samples
+    assert len(svc.fut_series["NIFTY"]) == 9
+
+
+def test_restart_retries_the_start_when_the_supervisor_says_wait(monkeypatch):
+    """14 Dec: a quick stop → start hit the supervisor's 3 s spacing (429) and left the engine STOPPED."""
+    import argparse
+    from engine import cli
+    answers = [(429, {"error": "engine.start: too many requests — wait a moment"})] * 2 + [(200, {"pid": 42})]
+    calls = []
+    monkeypatch.setattr(cli, "sup_alive", lambda: True)
+    monkeypatch.setattr(cli.time, "sleep", lambda s: None)
+    monkeypatch.setattr(cli, "control", lambda *a, **k: calls.append(a) or answers.pop(0))
+    assert cli.cmd_start(argparse.Namespace(foreground=False)) == 0 and len(calls) == 3

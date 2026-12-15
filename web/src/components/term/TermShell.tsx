@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { type ReactNode, useEffect, useState } from "react";
 import { LIVENESS_TONE } from "@/lib/engine-types";
+import { useLive } from "@/lib/live";
 import { control, useEngine, useTermPrefs } from "@/lib/term-data";
 import { Dot, Pill, Seg, type Tone } from "./kit";
 
@@ -39,6 +40,17 @@ function Clock() {
     return () => clearInterval(id);
   }, []);
   return <span className="num text-t-ink">{t} IST</span>;
+}
+
+function FeedMode() {
+  const mode = useLive((s) => s.mode);
+  const lag = useLive((s) => s.lagMs);
+  if (mode === "off") return null;
+  return (
+    <span className="text-t-dim" title={mode === "stream" ? "every tick streamed from the engine on this laptop" : "latest tick polled every 1.5 s (hosted site / engine stream unavailable)"}>
+      PRICES <b className={mode === "stream" ? "text-t-up" : "text-t-warn"}>{mode === "stream" ? `STREAM${lag != null ? ` ${lag}ms` : ""}` : "POLL 1.5s"}</b>
+    </span>
+  );
 }
 
 export function TermShell({ children }: { children: ReactNode }) {
@@ -89,6 +101,7 @@ export function TermShell({ children }: { children: ReactNode }) {
           {hb?.paused ? "RESUME ENTRIES" : "PAUSE ENTRIES"}
         </button>
         {msg ? <span className="text-t-warn">{msg}</span> : null}
+        <FeedMode />
         <Link href="/" className="text-t-dim hover:text-t-ink">
           classic ↗
         </Link>

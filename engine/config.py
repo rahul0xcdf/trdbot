@@ -89,8 +89,10 @@ class EngineConfig:
                 "max_open_positions": self.risk.max_open_positions,
                 "max_spread_pct": self.contract.max_spread_pct, "allow_expiry_day": self.contract.allow_expiry_day,
                 "strategies_enabled": sorted(self.enabled), "cross_check": self.decision.cross_check,
+                "plan_bias": self.decision.plan_bias,
                 "block_validation": list(self.decision.block_validation),
-                "paper": {"partial_at_t1": self.paper.partial_at_t1, "breakeven_at_r": self.paper.breakeven_at_r},
+                "paper": {"partial_at_t1": self.paper.partial_at_t1, "breakeven_at_r": self.paper.breakeven_at_r,
+                          "flow_extend": self.paper.flow_extend},
                 "alerts": dict(self.alerts), "thresholds": dict(self.thresholds),
                 "telegram": {"enabled": bool(self.telegram.get("enabled")), "briefing_at": self.telegram.get("briefing_at"),
                              "eod_at": self.telegram.get("eod_at")}}
@@ -98,7 +100,7 @@ class EngineConfig:
 
 # Keys the website / supervisor may change (everything else needs config/engine.toml or `trdbot config set`).
 EDITABLE_PREFIXES = ("risk.", "paper.", "telegram.alerts.", "telegram.thresholds.", "decision.block_validation",
-                     "decision.block_losing_min_trades", "decision.cross_check", "options.allow_expiry_day",
+                     "decision.block_losing_min_trades", "decision.cross_check", "decision.plan_bias", "options.allow_expiry_day",
                      "options.max_spread_pct", "options.max_spread_pts", "options.min_oi_share")
 EDITABLE_KEYS = ("telegram.enabled", "telegram.charts", "telegram.premarket_at", "telegram.briefing_at",
                  "telegram.midday_at", "telegram.eod_at", "strategies.enabled", "engine.instruments",
@@ -172,13 +174,17 @@ def load(path: Path | str = PATH, local: Path | str | None = LOCAL, db: dict | N
     bv = d.get("block_validation", ["REJECTED"])
     if not isinstance(bv, list) or any(x not in ("REJECTED", "INSUFFICIENT EVIDENCE", "UNVALIDATED") for x in bv):
         raise ConfigError("decision.block_validation must be a list of REJECTED | INSUFFICIENT EVIDENCE | UNVALIDATED")
+    pb = str(d.get("plan_bias", "with"))
+    if pb not in ("with", "not_against", "off"):
+        raise ConfigError("decision.plan_bias must be with | not_against | off")
     dec = DecisionConfig(require_live=bool(d.get("require_live", True)), cross_check=bool(d.get("cross_check", True)),
-                         contract=contract, block_validation=tuple(bv),
+                         contract=contract, block_validation=tuple(bv), plan_bias=pb,
                          block_losing_min_trades=int(num(d.get("block_losing_min_trades", 0),
                                                          "decision.block_losing_min_trades", 0, 1000)))
     paper = PaperConfig(slippage_per_unit=risk.slippage_per_unit,
                         partial_at_t1=bool(pp.get("partial_at_t1", True)),
-                        breakeven_at_r=num(pp.get("breakeven_at_r", 1.0), "paper.breakeven_at_r", 0, 10))
+                        breakeven_at_r=num(pp.get("breakeven_at_r", 1.0), "paper.breakeven_at_r", 0, 10),
+                        flow_extend=bool(pp.get("flow_extend", True)))
     al = dict(ALERT_KINDS)
     for k, v in (tg.get("alerts") or {}).items():
         if k not in ALERT_KINDS:

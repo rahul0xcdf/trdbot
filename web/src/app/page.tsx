@@ -1,5 +1,5 @@
-import { TodayView } from "@/components/views/TodayView";
+import { TodayPage } from "@/components/classic/TodayPage";
 
 export default function Page() {
-  return <TodayView />;
+  return <TodayPage />;
 }

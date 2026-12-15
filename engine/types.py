@@ -130,6 +130,7 @@ class ChainSnapshot:
     received_at: datetime
     exchange_ts: datetime | None = None
     futures_price: float | None = None
+    lot: int | None = None           # the exchange's lot for this expiry (broker instrument master); None = config
 
     def strikes(self) -> list[float]:
         return sorted({x.strike for x in self.legs})

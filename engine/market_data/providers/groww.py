@@ -46,6 +46,21 @@ KEYS_PAGE = "groww.in/trade-api/api-keys"
 RELOGIN_EVERY_S = 300          # while the token is expired / not approved: one login attempt per 5 min
 
 
+def top_of_book(q: dict) -> tuple[float | None, float | None]:
+    """Best bid / ask from a Groww quote. Groww leaves `bid_price` / `offer_price` null for F&O contracts and
+    puts the book in `depth` (5 levels each side; 14 Dec 2026), so without this every option had no bid/ask and
+    no setup could pass the contract-liquidity check or get a paper fill."""
+    def best(flat, side):
+        if flat:
+            return float(flat)
+        for lvl in ((q.get("depth") or {}).get(side) or []):
+            px = (lvl or {}).get("price")
+            if px and float(px) > 0 and ((lvl or {}).get("quantity") or 0) > 0:
+                return float(px)
+        return None
+    return best(q.get("bid_price"), "buy"), best(q.get("offer_price"), "sell")
+
+
 def _code(e: Exception) -> str:
     return str(getattr(e, "code", "") or "")
 
@@ -268,8 +283,9 @@ class GrowwProvider(Provider):
             return Quote(instrument, None, self.id, DataStatus.UNAVAILABLE, now)
         q = q or {}
         ohlc = q.get("ohlc") or {}
+        bid, ask = top_of_book(q)
         return Quote(instrument, q.get("last_price"), self.id, DataStatus.LIVE, now,
-                     exchange_ts=_ts(q.get("last_trade_time")), bid=q.get("bid_price"), ask=q.get("offer_price"),
+                     exchange_ts=_ts(q.get("last_trade_time")), bid=bid, ask=ask,
                      volume=q.get("volume"), oi=q.get("open_interest"), prev_close=ohlc.get("close"))
 
     def expiries(self, underlying: str) -> list[str]:
@@ -286,7 +302,8 @@ class GrowwProvider(Provider):
                 continue
         return sorted({e for e in out if e >= now.date().isoformat()})
 
-    def option_chain(self, underlying: str, expiry: str | None = None, quote_strikes: int = 2) -> ChainSnapshot | None:
+    def option_chain(self, underlying: str, expiry: str | None = None, quote_strikes: int = 2,
+                     extra_strikes=()) -> ChainSnapshot | None:
         g = ins.get(underlying).groww
         inst = ins.get(underlying)
         exp = expiry or next(iter(self.expiries(underlying)), None)
@@ -313,11 +330,12 @@ class GrowwProvider(Provider):
                 legs.append(OptionLeg(strike=strike, kind=kind, symbol=d.get("trading_symbol"), ltp=d.get("ltp"),
                                       volume=d.get("volume"), oi=d.get("open_interest"),
                                       iv=gk.get("iv"), greeks=gk or None))
-        ch = ChainSnapshot(underlying, exp, spot, legs, self.id, DataStatus.LIVE, now)
-        # executable prices for the strikes the engine will rank
+        ch = ChainSnapshot(underlying, exp, spot, legs, self.id, DataStatus.LIVE, now, lot=self.lot_size(underlying, exp))
+        # executable prices for the strikes the engine will rank, plus open positions' strikes (their exits)
         if spot:
             atm = round(spot / inst.strike_step) * inst.strike_step
-            for s in [atm + i * inst.strike_step for i in range(-quote_strikes, quote_strikes + 1)]:
+            want = {atm + i * inst.strike_step for i in range(-quote_strikes, quote_strikes + 1)}
+            for s in sorted(want | {float(x) for x in extra_strikes or ()}):
                 for kind in ("CE", "PE"):
                     lg = ch.leg(s, kind)
                     if lg and lg.symbol:
@@ -329,7 +347,22 @@ class GrowwProvider(Provider):
                             lg.oi = q.oi
         return ch
 
-    def futures(self, underlying: str) -> Quote | None:
+    def lot_size(self, underlying: str, expiry: str) -> int | None:
+        """The lot of this underlying's options for one expiry, from Groww's instrument master. Exchanges revise
+        lots between expiries (SENSEX: 20 for December 2026, 25 from the 7 Jan 2027 expiry), so a fixed config
+        number goes wrong at the switch."""
+        try:
+            df = self.api.get_all_instruments()
+            g = ins.get(underlying).groww
+            m = df[(df["underlying_symbol"].astype(str) == g["underlying"]) & df["instrument_type"].isin(["CE", "PE"])
+                   & (df["expiry_date"].astype(str).str[:10] == str(expiry)[:10])]
+            lots = {int(float(x)) for x in m["lot_size"].dropna().unique()}
+            return lots.pop() if len(lots) == 1 else None
+        except Exception:
+            return None
+
+    def front_future(self, underlying: str) -> dict | None:
+        """The nearest-expiry futures contract that has not expired (from the cached instrument master)."""
         g = ins.get(underlying).groww
         now = ist_now()
         try:
@@ -338,13 +371,29 @@ class GrowwProvider(Provider):
                    & (df["expiry_date"].astype(str) >= now.date().isoformat())].sort_values("expiry_date")
             if not len(f):
                 return None
-            sym = str(f.iloc[0]["trading_symbol"])
-            exp = str(f.iloc[0]["expiry_date"])[:10]
+            r = f.iloc[0]
+            return {"trading_symbol": str(r["trading_symbol"]), "groww_symbol": str(r.get("groww_symbol") or ""),
+                    "expiry": str(r["expiry_date"])[:10], "exchange": g["exchange"]}
         except Exception:
             return None
-        q = self.quote(f"{underlying}_FUT", sym, g["exchange"], "FNO")
-        q.expiry = exp
+
+    def futures(self, underlying: str) -> Quote | None:
+        f = self.front_future(underlying)
+        if not f:
+            return None
+        q = self.quote(f"{underlying}_FUT", f["trading_symbol"], f["exchange"], "FNO")
+        q.expiry = f["expiry"]
         return q
+
+    def futures_candles(self, underlying: str, timeframe: str, start: datetime, end: datetime) -> BarSet:
+        """Candles of the front-month futures contract — the index's traded volume comes from here."""
+        f = self.front_future(underlying)
+        if not f or not f["groww_symbol"]:
+            return self.unavailable(underlying, timeframe, "no futures contract in the instrument master")
+        bs = self.candles(underlying, timeframe, start, end, groww_symbol=f["groww_symbol"], segment="FNO",
+                          exchange=f["exchange"])
+        bs.notes.append(f"futures {f['trading_symbol']}")
+        return bs
 
     # ── stream ───────────────────────────────────────────────────────────
     def start_stream(self, instruments, on_tick) -> bool:
@@ -358,8 +407,11 @@ class GrowwProvider(Provider):
         by_token = {ins.get(k).groww["feed_token"]: k for k in instruments if ins.get(k).groww.get("feed_token")}
 
         def on_data(meta):
+            feed = self.feed
+            if feed is None:          # a last message after stop_stream (engine shutting down)
+                return
             try:
-                data = self.feed.get_index_value() or {}
+                data = feed.get_index_value() or {}
                 for exch, segs in data.items():
                     for _seg, toks in (segs or {}).items():
                         for tok, v in (toks or {}).items():

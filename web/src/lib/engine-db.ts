@@ -102,4 +102,8 @@ export const engineDb = {
   futures: (inst: Instrument, limit: number) =>
     q(`select * from (select t, price, oi, volume, status from market.futures_oi where instrument = $1 order by t desc limit $2) x order by t`, [inst, limit]),
   config: () => q(`select key, value, updated_at, updated_by from ops.system_config order by key`),
+  /** the engine's latest stream tick per instrument (written once a second while the market is open) */
+  liveTicks: () => q<{ value: { at: string; ticks: Record<string, { p: number; t: string }> }; updated_at: string }>(
+    `select value, updated_at from ops.service_state where key = 'live_ticks'`,
+  ),
 };

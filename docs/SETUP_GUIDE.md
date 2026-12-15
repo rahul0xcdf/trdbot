@@ -24,6 +24,16 @@ section.*
 | Groww TOTP key (`GROWW_API_KEY` + `GROWW_TOTP_SECRET`) | ✓ `doctor`: login works, **market data works**; `provider-health`: NIFTY + SENSEX quotes LIVE, 5-min candles, option chains LIVE |
 | Engine | ✓ restarted 09:01 to load the new keys: **live mode, provider groww**; `caffeinate` keeps the Mac awake while it runs |
 | Old GitHub Actions (Live Desk, Market Intelligence Bot, Telegram Command Listener, Report Timer, Report Chain Watchdog) | ✓ disabled; today's running desk + timer runs cancelled. Undo: `gh workflow enable "<name>"` |
+| **Market-hours check 14 Dec 09:15–09:58** | |
+| 5-min candles (Groww) | ✓ NIFTY identical to Yahoo bar for bar; SENSEX identical except Yahoo's opening tick / unfinished bar |
+| Data status | HISTORICAL until 09:30 by design (first closed 15-min candle), then LIVE; the wait is now worded as such |
+| Option chain | ✗→✓ Groww leaves `bid_price`/`offer_price` null for F&O: bid/ask now read from `depth`. Before the fix no setup could pass CONTRACT LIQUIDITY or get a paper fill |
+| Lot sizes | ✓ NIFTY 65, SENSEX 20 (Groww master). SENSEX becomes 25 from the 7 Jan 2027 expiry: the lot now comes from the contract, not config |
+| IV | ✓ call/put IV agree (17.6/17.5), match Groww's own IV; IV-alert baseline and stored IV history skip the pre-open |
+| Paper path (live dry run, isolated) | ✓ NIFTY 25,900 CE 1×65 @ ask+slippage, spread 0.2 %, risk ₹1,873 ≤ ₹2,600; SENSEX 1×20; stop exits at the bid, charges included |
+| Futures OI | ✓ OI strategies now see the series; it is reloaded from Neon after a restart |
+| Neon writes | ✓ candles, chain snapshots, futures OI, signals, zones, notifications, heartbeats; paper tables empty until a setup confirms |
+| Restart | ✗→✓ a quick stop → start hit the supervisor's 3 s spacing and left the engine stopped for ~2 min; `trdbot start` now retries |
 
 The 403 means one of two things: the key in `.env` is the **API key + secret** kind, which must be approved on
 Groww every day (it was not approved at 00:55), or the Trading API subscription is not active. Step 1 fixes the
@@ -122,8 +132,13 @@ opens in the simulated book, nothing else.
 ./trdbot up                 # supervisor + engine in the background
 ./trdbot status --watch     # Ctrl-C to leave
 ./trdbot logs -f            # follow the log
-cd web && npm run dev       # http://localhost:3000/terminal  and  /control
+cd web && npm run build && npm start   # http://localhost:3000  (Today · Chart · Trades · Options & flow · Reports & news · Engine control)
 ```
+
+Use `npm start` (production server), not `npm run dev`. On Next 16.4.6 the dev server sends a "restart" for its
+entry chunk each time /terminal compiles, so every open tab reloads every few seconds (14 Dec). The engine posts
+to the local site with `WEB_INGEST_TOKEN` (`.env`), which must equal `INGEST_TOKEN` in `web/.env.local`, or every
+post is a 401. Both are set.
 
 Keep the Mac awake during market hours: run `caffeinate -dimsu` in a spare terminal tab (Ctrl-C ends it). If
 it sleeps, the site goes STALE → OFFLINE and the engine re-syncs on wake. Stop everything with `./trdbot down`.
@@ -140,9 +155,9 @@ it sleeps, the site goes STALE → OFFLINE and the engine re-syncs on wake. Stop
 
 - [ ] `./trdbot status`: running, provider groww, data **LIVE** (not HISTORICAL / research mode)
 - [ ] `./trdbot logs --events`: no repeating "feed lost", no Groww errors
-- [ ] localhost:3000/terminal: header pill **RUNNING · live data**; last tick under 30 s old; option chain
+- [ ] localhost:3000: header pill **RUNNING · live data**; last tick under 30 s old; option chain
       under ~90 s old; a new candle on every 5-min close
-- [ ] NIFTY / SENSEX price on the terminal matches the Groww app within a point or two
+- [ ] NIFTY / SENSEX price on Today matches the Groww app within a point or two
 - [ ] /control → *Check data provider* is green
 - [ ] Terminal → Signals / Options Analytics / Paper pages fill in (rows are reaching Neon)
 

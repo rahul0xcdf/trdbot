@@ -200,7 +200,15 @@ def premarket_text(states: dict, ctx: dict, now: datetime, min_rr: float = 1.5) 
         lines.append(esc(f"FII index futures: {fii.get('long_pct')}% long"
                          + (f", net {chg:+,.0f} contracts vs prior" if chg is not None else ""))
                      + f" <i>(EOD {esc(pv.get('date'))})</i>")
+    from engine import plan as planmod
     for k, st in states.items():
+        pl = planmod.telegram_lines(k, st, esc, f0)
+        if pl:            # the engine's 4H/1H/30m plan — the same numbers as the website's Plan panel
+            lines += [""] + pl
+            lv = st.get("levels") or {}
+            lines.append(esc(" · ".join([f"PDH {f0(lv.get('pdh'))}", f"PDL {f0(lv.get('pdl'))}",
+                                         f"PWH {f0(lv.get('pwh'))}", f"PWL {f0(lv.get('pwl'))}"])))
+            continue
         mtf = {r["tf"]: r["label"][:4] for r in ((st.get("mtf") or {}).get("rows") or [])}
         tfs = " ".join(f"{tf.upper()} {mtf[tf]}" for tf in ("1mo", "1w", "1d", "4h", "1h") if tf in mtf)
         lv = st.get("levels") or {}
@@ -260,10 +268,32 @@ def opening_text(states: dict, now: datetime) -> str:
                 f"Res    {f0(res[0]['lo'])}–{f0(res[0]['hi'])}" if res else "Res    none valid",
                 f"Sup    {f0(sup[0]['lo'])}–{f0(sup[0]['hi'])}" if sup else "Sup    none valid"]
         rg = s.get("regime") or {}
-        out += ["", f"<b>{esc(k)}</b> · {esc(str(rg.get('detail') or rg.get('regime')).replace('_', ' ').title())}",
+        plan = s.get("plan") or {}
+        if plan.get("levels"):     # the plan's nearest levels (same as the website / chart)
+            R = sorted([x for x in plan["levels"] if x["role"] == "R"], key=lambda x: x["price"])
+            S = sorted([x for x in plan["levels"] if x["role"] == "S"], key=lambda x: -x["price"])
+            rows = rows[:2] + [f"R1/R2  {f0(R[0]['price'])} / {f0(R[1]['price']) if len(R) > 1 else '—'}" if R else "Res    none",
+                               f"S1/S2  {f0(S[0]['price'])} / {f0(S[1]['price']) if len(S) > 1 else '—'}" if S else "Sup    none"]
+        word = {"BULLISH": "structure bullish", "BEARISH": "structure bearish", "RANGE": "structure two-sided"}.get(
+            (plan.get("bias") or {}).get("label"))
+        out += ["", f"<b>{esc(k)}</b> · {esc(word or str(rg.get('detail') or rg.get('regime')).replace('_', ' ').title())}",
                 "<pre>" + esc("\n".join(rows)) + "</pre>"]
-        for p in (s.get("opening") or {}).get("playbook", [])[:3]:
-            out.append(f"• <b>{esc(p['name'])}</b>: {esc(p['confirmation'])}")
+        if plan.get("headline"):
+            out.append(esc(plan["headline"]))
+        sc = plan.get("scenarios") or []
+        if sc:            # the plan's triggers — the same as the 8:45 message, the website and PLAN_LEVEL
+            for x in sc:
+                if not x.get("ok"):
+                    continue
+                name = ("★ " if x["with_bias"] else "") + ("UPSIDE" if x["side"] == "LONG" else "DOWNSIDE") + \
+                    (" (pullback)" if x["kind"] == "pullback" else "")
+                out.append(f"• <b>{esc(name)}</b>: {esc(x['condition'])} → stop {f0(x['stop'])}, T1 {f0(x['t1'])}, "
+                           f"T2 {f0(x['t2'])} (1:{x['rr']})")
+            if plan.get("no_trade"):
+                out.append(f"• <b>NO TRADE</b>: between {f0(plan['no_trade']['lo'])} and {f0(plan['no_trade']['hi'])}")
+        else:
+            for p in (s.get("opening") or {}).get("playbook", [])[:3]:
+                out.append(f"• <b>{esc(p['name'])}</b>: {esc(p['confirmation'])}")
         liq = s.get("liquidity") or {}
         near = liq.get("stop_run_candidates") or []
         if near:
@@ -318,8 +348,15 @@ def eod_text(states: dict, paper: dict, now: datetime) -> str:
         liq = (s.get("liquidity") or {}).get("events") or []
         if liq:
             out.append(esc(f"Liquidity: {len(liq)} event(s); last — {liq[-1]['words']}"))
+        plan = s.get("plan") or {}
+        pup = next((x for x in plan.get("scenarios") or [] if x["side"] == "LONG" and x["kind"] == "break"), None)
+        pdn = next((x for x in plan.get("scenarios") or [] if x["side"] == "SHORT" and x["kind"] == "break"), None)
         sc = scenarios(s)
-        if sc.get("bullish") or sc.get("bearish"):
+        if pup or pdn:
+            word = {"BULLISH": "bullish", "BEARISH": "bearish", "RANGE": "two-sided"}.get((plan.get("bias") or {}).get("label"), "")
+            out.append(esc(f"Tomorrow ({word} structure): up only above {f0((pup or {}).get('trigger'))}, "
+                           f"down only below {f0((pdn or {}).get('trigger'))} (15m close + retest)"))
+        elif sc.get("bullish") or sc.get("bearish"):
             out.append(esc("Tomorrow: up only above " + f0((sc.get("bullish") or {}).get("entry_area", [None])[0])
                            + ", down only below " + f0((sc.get("bearish") or {}).get("entry_area", [None, None])[1])
                            + " (15m close + retest)"))

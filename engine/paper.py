@@ -30,9 +30,10 @@ tests are reloaded from the store, so a restarted engine keeps managing them.
 
 from __future__ import annotations
 
+import hashlib
 import math
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from engine import instruments as ins
 from engine.options import pricing
@@ -47,6 +48,9 @@ class PaperConfig:
     slippage_per_unit: float = 0.5      # premium points per fill, on top of the bid/ask
     partial_at_t1: bool = True          # with ≥ 2 lots, book half at T1 and trail the rest to T2
     breakeven_at_r: float = 1.0         # move the stop to the entry once price is this many R in favour
+    flow_extend: bool = True            # at T1, if futures volume still presses in the trade's favour, roll the
+                                        # target to T2 and lock half of the move instead of exiting
+    flow_extend_delta: float = 0.2      # last closed bar's est. delta ≥ 20 % of its volume in the trade's direction
 
 
 def _g(direction: str) -> int:
@@ -94,6 +98,9 @@ class PaperBook:
             opened = st.open_positions()
             today = st.positions_since(d)
             ids = {p["id"] for p in opened}
+            for p in opened:            # a trailed / locked stop survives a restart
+                if p.get("trail_spot") is not None:
+                    p["stop_spot"] = p["trail_spot"]
             self.desk = opened + [p for p in today if p["id"] not in ids]
             self.forward = st.forwards(since_day=d) + [f for f in st.forwards(status="open") if f["opened_at"][:10] < d]
             row = st.get_day(d)
@@ -151,7 +158,8 @@ class PaperBook:
             self.last_refusal = "daily circuit breaker is on"
             return None
         inst = ins.get(sig["instrument"])
-        qty = rk["lots"] * inst.lot
+        lot = int((sig.get("contract") or {}).get("lot") or inst.lot)   # the contract's lot, from the chain
+        qty = rk["lots"] * lot
         ask = float(c["ask"])
         fill = round(ask + self.cfg.slippage_per_unit, 2)
         spread = round(float(c["ask"]) - float(c["bid"]), 2) if c.get("bid") else None
@@ -161,7 +169,7 @@ class PaperBook:
                "strategy": sig["strategy"], "direction": sig["direction"],
                "symbol": c.get("symbol") or f"{inst.label} {c['strike']:,.0f} {c['kind']}",
                "contract": f"{inst.label} {c['strike']:,.0f} {c['kind']}", "strike": float(c["strike"]), "kind": c["kind"],
-               "expiry": (sig.get("contract") or {}).get("expiry"), "lot_size": inst.lot, "lots": rk["lots"], "qty": qty,
+               "expiry": (sig.get("contract") or {}).get("expiry"), "lot_size": lot, "lots": rk["lots"], "qty": qty,
                "open_qty": qty, "status": "open", "entry_premium": fill, "entry_ask": ask, "entry_spread": spread,
                "entry_spot": sig["entry"], "stop_spot": sig["stop_loss"]["price"], "initial_stop": sig["stop_loss"]["price"],
                "target_spot": tg[0]["price"], "target2_spot": tg[1]["price"] if len(tg) > 1 else None,
@@ -194,7 +202,9 @@ class PaperBook:
             return None
         if any(f["key"] == setup.key for f in self.forward):
             return None
-        f = {"id": f"F{now:%Y%m%d%H%M%S}-{setup.strategy[:10]}-{setup.instrument[:3]}", "key": setup.key,
+        # the id must be unique per setup: two setups of one strategy can confirm in the same second
+        uid = hashlib.sha1(setup.key.encode()).hexdigest()[:8]
+        f = {"id": f"F{now:%Y%m%d%H%M%S}-{setup.strategy[:10]}-{setup.instrument[:3]}-{uid}", "key": setup.key,
              "instrument": setup.instrument, "strategy": setup.strategy, "direction": setup.direction,
              "entry": setup.entry, "stop": setup.stop["price"], "target": setup.targets[0]["price"],
              "risk_pts": setup.risk_pts, "rr": setup.rr, "opened_at": now.isoformat(), "status": "open",
@@ -248,10 +258,26 @@ class PaperBook:
                 left.append((pid, fx, partial))
         self.pending = left
 
+    def _flow_presses(self, p: dict, flow: dict | None, g: int) -> str | None:
+        """Why the move may run past T1 (futures volume still pressing in its favour), or None."""
+        if not self.cfg.flow_extend or p.get("rolled") or not flow or not flow.get("available"):
+            return None
+        t2 = p.get("target2_spot")
+        if t2 is None or (t2 - p["target_spot"]) * g <= 0:
+            return None
+        last = flow.get("last") or {}
+        r = last.get("ratio")
+        opp = "SELLERS" if g > 0 else "BUYERS"
+        if r is None or r * g < self.cfg.flow_extend_delta or flow.get("recent_pressure") == opp:
+            return None
+        return f"{'buyers' if g > 0 else 'sellers'} still pressing at T1 (est. delta {r:+.0%} on the last candle)"
+
     def manage(self, instrument: str, spot: float, high: float, low: float, now: datetime, chain=None,
-               invalidated_keys: set[str] | None = None, bar_close: datetime | None = None) -> list[dict]:
+               invalidated_keys: set[str] | None = None, bar_close: datetime | None = None,
+               flow: dict | None = None, tick_range=None) -> list[dict]:
         """`high` / `low` are the newest closed bar's range (with `spot` folded in); `bar_close` is when that bar
-        closed. Positions opened after it see only `spot` (see _range_since_entry)."""
+        closed. Positions opened after it see only `spot` (see _range_since_entry). `flow` (ctx.flow) lets a
+        single-lot position run to T2 while futures volume still presses in its favour."""
         self.retry_pending()
         events = []
         bar_high, bar_low = high, low
@@ -262,6 +288,14 @@ class PaperBook:
                 continue
             g = _g(p["direction"])
             high, low = _range_since_entry(p, spot, bar_high, bar_low, bar_close)
+            if tick_range is not None:     # every tick since the entry (or the last 20 min), not just cycle samples
+                try:
+                    since = max(datetime.fromisoformat(p["opened_at"]), now - timedelta(minutes=20))
+                    tr = tick_range(since)
+                except (KeyError, TypeError, ValueError):
+                    tr = None
+                if tr:
+                    high, low = max(high, tr[0]), min(low, tr[1])
             risk = abs(p["entry_spot"] - p.get("initial_stop", p["stop_spot"])) or 1e-9
             # trailing: breakeven once price is far enough in favour
             fav = (high - p["entry_spot"]) if g > 0 else (p["entry_spot"] - low)
@@ -274,8 +308,16 @@ class PaperBook:
             if (g > 0 and low <= stop) or (g < 0 and high >= stop):
                 why, px = ("trail" if p.get("trail_spot") is not None else "stop"), stop
             elif (g > 0 and high >= tgt) or (g < 0 and low <= tgt):
+                presses = self._flow_presses(p, flow, g)
                 if self.cfg.partial_at_t1 and p["lots"] >= 2 and not p.get("partial_done") and p.get("target2_spot"):
                     why, px, qty = "partial", tgt, (p["lots"] // 2) * p["lot_size"]
+                elif presses:
+                    lock = p["entry_spot"] + 0.5 * (tgt - p["entry_spot"])
+                    p["stop_spot"] = p["trail_spot"] = round(max(stop, lock) if g > 0 else min(stop, lock), 2)
+                    p["target_spot"], p["rolled"] = p["target2_spot"], True
+                    p.setdefault("trail_log", []).append(
+                        {"t": now.isoformat(), "stop": p["stop_spot"], "target": p["target_spot"],
+                         "why": f"{presses}: target → T2 {p['target_spot']:,.0f}, stop locks half the move"})
                 else:
                     why, px = "target", tgt
             elif invalidated_keys and p.get("setup_key", p.get("key")) in invalidated_keys:
@@ -287,7 +329,8 @@ class PaperBook:
                 unreal = (prem - p["entry_premium"]) * p["open_qty"]
                 p.update(mark_premium=round(prem, 2), mark_source=src, unrealized=round(unreal, 2), marked_at=now.isoformat())
                 marks.append({"id": p["id"], "mark_premium": p["mark_premium"], "unrealized": p["unrealized"],
-                              "marked_at": p["marked_at"], "trail_spot": p.get("trail_spot")})
+                              "marked_at": p["marked_at"], "trail_spot": p.get("trail_spot"),
+                              "target_spot": p["target_spot"]})
                 continue
             fx = self._fill_exit(p, qty, why, px, chain, now)
             p.setdefault("exits", []).append(fx["exit"])

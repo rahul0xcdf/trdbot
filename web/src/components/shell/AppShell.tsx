@@ -119,7 +119,7 @@ function TopBar({ state, path, onSearch }: { state: TerminalState; path: string;
               {n.label}
             </Link>
           ))}
-          <div className="relative" ref={moreRef}>
+          {rest.length ? <div className="relative" ref={moreRef}>
             <button
               onClick={() => setMore((m) => !m)}
               className={clsx(
@@ -142,7 +142,7 @@ function TopBar({ state, path, onSearch }: { state: TerminalState; path: string;
                 })}
               </div>
             ) : null}
-          </div>
+          </div> : null}
         </nav>
         <div className="ml-auto flex items-center gap-3">
           <span className="hidden md:inline-flex">
@@ -184,7 +184,7 @@ function TabBar({ path }: { path: string }) {
   return (
     <>
       <nav className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-line bg-bg/85 backdrop-blur-xl lg:hidden">
-        <div className="mx-auto grid max-w-lg px-1" style={{ gridTemplateColumns: `repeat(${tabs.length + 1}, minmax(0, 1fr))` }}>
+        <div className="mx-auto grid max-w-lg px-1" style={{ gridTemplateColumns: `repeat(${tabs.length + (rest.length ? 1 : 0)}, minmax(0, 1fr))` }}>
           {tabs.map((n) => {
             const active = isActive(n.href, path);
             const Icon = n.icon;
@@ -195,10 +195,12 @@ function TabBar({ path }: { path: string }) {
               </Link>
             );
           })}
-          <button onClick={() => setMore(true)} className="press flex flex-col items-center gap-1 pt-2 pb-1.5 text-[10.5px] font-medium">
-            <MoreHorizontal className={clsx("size-[22px]", rest.some((n) => isActive(n.href, path)) ? "text-accent" : "text-dim")} strokeWidth={1.6} />
-            <span className="text-dim">More</span>
-          </button>
+          {rest.length ? (
+            <button onClick={() => setMore(true)} className="press flex flex-col items-center gap-1 pt-2 pb-1.5 text-[10.5px] font-medium">
+              <MoreHorizontal className={clsx("size-[22px]", rest.some((n) => isActive(n.href, path)) ? "text-accent" : "text-dim")} strokeWidth={1.6} />
+              <span className="text-dim">More</span>
+            </button>
+          ) : null}
         </div>
       </nav>
       <Sheet open={more} onOpenChange={setMore} title="More">

@@ -105,7 +105,7 @@ function usePolled<T>(url: string | null, intervalMs: number) {
   return { data, loading, error, reload };
 }
 
-export function useQuotes(params: { group?: "india" | "global" | "all"; keys?: string[] }) {
+export function useQuotes(params: { group?: "india" | "global" | "sectors" | "all"; keys?: string[] }) {
   const phase = marketClock().phase;
   const qs = new URLSearchParams();
   if (params.group) qs.set("group", params.group);

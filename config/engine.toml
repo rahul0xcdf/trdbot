@@ -21,7 +21,8 @@ max_consecutive_losses = 3
 max_exposure_pct = 60
 slippage_per_unit = 0.5
 stop_execution_factor = 1.15
-min_rr = 1.5                  # R:R to the FIRST obstacle; entries are never moved to reach it
+min_rr = 1.5                  # BASE R:R to the FIRST obstacle (entries are never moved to reach it). With futures
+                              # volume it scales with the session flow: against it +0.5, with it −0.3 (orderflow.py)
 max_open_positions = 1
 max_portfolio_exposure_pct = 80   # premium of ALL open paper positions, % of capital
 
@@ -29,6 +30,8 @@ max_portfolio_exposure_pct = 80   # premium of ALL open paper positions, % of ca
 # paper execution: BUY at the ask, SELL at the bid, each ± risk.slippage_per_unit; no broker orders exist
 partial_at_t1 = true          # with ≥ 2 lots: book half at T1, trail the rest to T2
 breakeven_at_r = 1.0          # stop to entry once price is this many R in favour (0 = off)
+flow_extend = true            # at T1, if futures volume still presses in the trade's favour (last candle's est. delta
+                              # ≥ 20 % of its volume, last 30 min not against), roll to T2 and lock half the move
 
 [options]
 max_spread_pct = 1.0
@@ -45,15 +48,18 @@ require_live = true
 cross_check = true            # NIFTY and SENSEX 15m structure must not point opposite ways
 block_validation = ["REJECTED"]   # backtest verdicts that can never become a paper trade
 block_losing_min_trades = 0       # e.g. 15: also block strategies with expectancy ≤ 0 over ≥ 15 backtest trades
+plan_bias = "with"                # entries vs the 4H/1H/30m plan bias: "with" (only with it; two-sided days only the
+                                  # PLAN_LEVEL range break), "not_against", or "off". 33-session backtest of all 17
+                                  # strategies: with +0.23R/trade, against 0.00R, two-sided −0.23R (docs/ENGINE_STATUS.md)
 
 [strategies]
-# all 15 run; remove ids here to disable. Strategy Lab shows each one's backtest verdict.
+# all 17 run; remove ids here to disable. Strategy Lab shows each one's backtest verdict.
 enabled = [
   "HTF_TREND_CONTINUATION", "EMA_PULLBACK", "VWAP_PULLBACK_CONTINUATION", "BREAKOUT_RETEST",
   "OPENING_RANGE_FAILURE", "LIQUIDITY_SWEEP_RECLAIM", "FAILED_BREAKDOWN_RECOVERY", "FAILED_BREAKOUT_REJECTION",
   "VALUE_AREA_REJECTION", "VWAP_MEAN_REVERSION", "CPR_RANGE_EXPANSION",
-  "PRICE_OI_CONFIRMATION", "OI_UNWINDING_REVERSAL", "VOLUME_EXPANSION_BREAKOUT",
-  "REVERSAL_CONFIRMATION",
+  "PRICE_OI_CONFIRMATION", "OI_UNWINDING_REVERSAL", "VOLUME_EXPANSION_BREAKOUT", "VOLUME_ZONE_REVERSAL",
+  "REVERSAL_CONFIRMATION", "PLAN_LEVEL",
 ]
 
 [publish]

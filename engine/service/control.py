@@ -4,9 +4,11 @@ Local control API — how the `trdbot` CLI talks to a running engine.
   GET  /status            heartbeat: process, mode, provider, phase, per-instrument health
   GET  /state             the full published engine document (local copy, incl. account figures)
   GET  /events            recent engine events
+  GET  /ticks             Server-Sent Events: every live tick as it arrives (the local website's price feed)
   POST /pause             stop opening new paper trades and sending setup alerts (data + analysis continue)
   POST /resume
   POST /publish           publish the current state now
+  POST /stocks            rebuild the website's stock radar now (background)
   POST /telegram/test     send a test message through the engine's Telegram sender
   POST /reload            re-read config/engine.toml + engine.local.toml (risk, strategies, Telegram)
 
@@ -60,10 +62,41 @@ class ControlServer:
                     return self._send(200, svc.last_doc or {"empty": True})
                 if path == "/events":
                     return self._send(200, {"events": svc.events[-100:]})
+                if path == "/ticks":
+                    return self._ticks()
                 if path == "/health":
                     return self._send(200, {"database": svc.store.health(), "feed": svc.feed,
                                             "process": svc.process_stats()})
                 return self._send(404, {"error": "not found"})
+
+            def _ticks(self):
+                """Server-Sent Events: every stream tick as it arrives ({i, p, t, rx}); a ping every 10 s."""
+                import queue as _q
+                import time as _t
+                hub = svc.hub
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-store, no-transform")
+                self.end_headers()
+                self.close_connection = True       # one stream per connection: no keep-alive read after it ends
+                q = hub.subscribe()
+                try:
+                    for k, v in list(hub.last_tick.items()):
+                        msg = {"i": k, "p": round(float(v[1]), 2), "t": int(v[0].timestamp() * 1000),
+                               "rx": int(_t.time() * 1000), "snapshot": True}
+                        self.wfile.write(f"data: {json.dumps(msg)}\n\n".encode())
+                    self.wfile.flush()
+                    while not svc.stop_flag.is_set():
+                        try:
+                            msg = q.get(timeout=10)
+                            self.wfile.write(f"data: {json.dumps(msg)}\n\n".encode())
+                        except _q.Empty:
+                            self.wfile.write(b": ping\n\n")
+                        self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    pass
+                finally:
+                    hub.unsubscribe(q)
 
             def do_POST(self):
                 got = self.headers.get("X-Engine-Token", "")
@@ -76,6 +109,8 @@ class ControlServer:
                 if path == "/resume":
                     svc.set_paused(False, "control")
                     return self._send(200, {"ok": True, "paused": False})
+                if path == "/stocks":
+                    return self._send(200, {"ok": True, "started": svc.stock_radar("manual")})
                 if path == "/publish":
                     return self._send(200, {"ok": True, "result": svc.publish_now()})
                 if path == "/telegram/test":

@@ -68,6 +68,8 @@ def _agg(df: pd.DataFrame) -> dict:
         a["OI"] = "last"
     if "W" in df.columns:
         a["W"] = "sum"
+    if "Delta" in df.columns:
+        a["Delta"] = "sum"
     return a
 
 
@@ -123,6 +125,29 @@ def daily_from(df: pd.DataFrame, official: pd.DataFrame | None = None) -> pd.Dat
                 out.loc[t, "High"] = max(out.loc[t, "High"], r["High"])
                 out.loc[t, "Low"] = min(out.loc[t, "Low"], r["Low"])
     return out
+
+
+def daily_with_intraday(d1: pd.DataFrame, b5: pd.DataFrame) -> pd.DataFrame:
+    """Daily bars where every day the 5-min series covers takes its Open/High/Low from those candles and only
+    the CLOSE from the provider's daily bar (the official close, e.g. NIFTY 14 Dec 25,931.50 vs the last 5-min
+    close 25,885.85). Groww's daily candle fetched after midnight carried a different High/Low (NIFTY 14 Dec
+    low 25,539 — the 5-min low was 25,798), which moved PDH/PDL and the plan's levels (fixed 15 Dec)."""
+    if b5 is None or not len(b5):
+        return d1
+    cols = [c for c in ("Open", "High", "Low", "Close", "Volume") if c in b5.columns]
+    dd = daily_from(b5[cols])
+    if not len(dd):
+        return d1
+    if d1 is not None and len(d1):
+        off = {t.date(): r for t, r in d1.iterrows()}
+        for t in dd.index:
+            r = off.get(t.date())
+            if r is not None and pd.notna(r.get("Close")):
+                dd.loc[t, "Close"] = float(r["Close"])
+        have = set(dd.index.date)
+        keep = d1[[t.date() not in have for t in d1.index]]
+        dd = pd.concat([keep, dd]).sort_index()
+    return dd
 
 
 def bar_close_time(t: pd.Timestamp, tf: str) -> pd.Timestamp:

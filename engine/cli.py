@@ -22,6 +22,7 @@ trdbot — command-line control for the local engine.
 
   trdbot db status | migrate      Neon schema migrations (same files as the website's npm run db:migrate)
   trdbot provider-health          probe the data provider (quote, candles, option chain)
+  trdbot ticks [NIFTY] [--direct] watch the live index prices tick by tick (from the running engine, or Groww directly)
   trdbot web status | test        what the website sees / send a heartbeat and read it back
   trdbot telegram status | test | chats
 
@@ -280,9 +281,48 @@ def _ensure_token():
         print(ok("created ENGINE_CONTROL_TOKEN in .env"))
 
 
+YF_BRIDGE_PORT = 5328
+YF_BRIDGE_PID = ROOT / "data" / "engine" / "yf_bridge.pid"
+
+
+def _port_open(port: int) -> bool:
+    import socket
+    with socket.socket() as s:
+        s.settimeout(0.5)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def yf_bridge_up() -> bool:
+    """The website's Yahoo bridge (web/api/yf.py, curl_cffi) on 127.0.0.1:5328 — the local site's Markets page
+    (global, sectors, watchlist prices) goes through it because Yahoo answers Node on this laptop with HTTP 429."""
+    if _port_open(YF_BRIDGE_PORT):
+        return True
+    log = open(SERVICE_LOG.parent / "yf-bridge.log", "a")
+    env = {k: v for k, v in os.environ.items() if k != "INGEST_TOKEN"}   # loopback only: no token needed
+    p = subprocess.Popen([sys.executable, str(ROOT / "web" / "api" / "yf.py")], cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
+                         stdin=subprocess.DEVNULL, start_new_session=True, env={**env, "PORT": str(YF_BRIDGE_PORT)})
+    YF_BRIDGE_PID.write_text(str(p.pid))
+    for _ in range(20):
+        time.sleep(0.25)
+        if _port_open(YF_BRIDGE_PORT):
+            return True
+    return False
+
+
+def yf_bridge_down():
+    try:
+        pid = int(YF_BRIDGE_PID.read_text().strip())
+        os.kill(pid, signal.SIGTERM)
+    except (FileNotFoundError, ValueError, ProcessLookupError):
+        pass
+    YF_BRIDGE_PID.unlink(missing_ok=True)
+
+
 def cmd_up(a):
     """Supervisor (always-on, loopback only) + engine, in the background."""
     _ensure_token()
+    SERVICE_LOG.parent.mkdir(parents=True, exist_ok=True)
+    print(ok("Yahoo bridge for the website on 127.0.0.1:5328") if yf_bridge_up() else warn("Yahoo bridge did not start (see data/engine/logs/yf-bridge.log)"))
     if sup_alive():
         code, r = control("POST", "/engine/start", timeout=10)
         print(ok(f"supervisor already running (pid {sup_alive()}); engine: {(r or {}).get('note') or 'started'}"))
@@ -298,13 +338,14 @@ def cmd_up(a):
             return 1
         if sup_alive():
             print(ok(f"supervisor up (pid {proc.pid}) · engine starting · `trdbot status --watch` to follow"))
-            print(dim("website: run `cd web && npm run dev` and open http://localhost:3000/control"))
+            print(dim("website: run `cd web && npm run build && npm start` and open http://localhost:3000"))
             return 0
     print(warn("supervisor started but has not answered yet — see data/engine/logs/supervisor.log"))
     return 0
 
 
 def cmd_down(a):
+    yf_bridge_down()
     pid = sup_alive()
     if not pid:
         print(dim("supervisor is not running"))
@@ -355,9 +396,19 @@ def cmd_provider_health(a):
     return 0 if r.get("ok") else 1
 
 
+def cmd_ticks(a):
+    from engine import feed
+    return feed.main([*a.instrument] + (["--direct"] if a.direct else []))
+
+
 def cmd_start(a):
     if not a.foreground and sup_alive():
         code, r = control("POST", "/engine/start", timeout=10)
+        for _ in range(10):      # the supervisor spaces engine commands 3 s apart (a quick stop → start hits it)
+            if code != 429:
+                break
+            time.sleep(1.0)
+            code, r = control("POST", "/engine/start", timeout=10)
         print(ok(f"engine starting via the supervisor (pid {(r or {}).get('pid')})") if code == 200 else bad(str(r)))
         return 0 if code == 200 else 1
     pid = pid_alive()
@@ -708,7 +759,7 @@ def cmd_setup(a):
         tok = ask("ingest token (the site's INGEST_TOKEN)", cur.get("WEB_INGEST_TOKEN"), secret=True)
         if tok:
             env_write({"WEB_INGEST_TOKEN": tok})
-    local_set("publish.local", yes("also publish to the website running on this laptop (npm run dev, port 3000)?", True))
+    local_set("publish.local", yes("also publish to the website running on this laptop (npm start, port 3000)?", True))
 
     print(bold("\n3. Telegram"))
     if yes("send alerts to Telegram?", True):
@@ -834,6 +885,10 @@ def build() -> argparse.ArgumentParser:
     p.add_argument("action", choices=["status", "migrate"])
     p.set_defaults(fn=cmd_db)
     sub.add_parser("provider-health").set_defaults(fn=cmd_provider_health)
+    p = sub.add_parser("ticks", help="watch the live index prices the engine receives")
+    p.add_argument("instrument", nargs="*")
+    p.add_argument("--direct", action="store_true", help="connect to Groww yourself (engine not running)")
+    p.set_defaults(fn=cmd_ticks)
     p = sub.add_parser("start")
     p.add_argument("--foreground", "-f", action="store_true")
     p.set_defaults(fn=cmd_start)

@@ -40,7 +40,8 @@ function bridge(): { url: string; headers: Record<string, string> } | null {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (process.env.INGEST_TOKEN) headers.Authorization = `Bearer ${process.env.INGEST_TOKEN}`;
   if (process.env.YF_BRIDGE_URL) return { url: process.env.YF_BRIDGE_URL, headers };
-  if (!process.env.VERCEL) return null;
+  // on the laptop `trdbot up` runs the same bridge on loopback (Yahoo answers Node here with HTTP 429 too)
+  if (!process.env.VERCEL) return { url: "http://127.0.0.1:5328/api/yf", headers };
   const prod = process.env.VERCEL_ENV === "production" && process.env.VERCEL_PROJECT_PRODUCTION_URL;
   const host = prod || process.env.VERCEL_URL;
   if (!host) return null;

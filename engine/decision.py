@@ -14,13 +14,18 @@ gate {gate, ok, hard, detail} so the terminal and Telegram show exactly WHY it r
                            sweep of the opposite side's liquidity                       evidence (hard for REVERSAL_CONFIRMATION)
   6  PRICE CONFIRMATION    trigger fired on the last closed 5-min candle                 hard
   7  VOLUME                with REAL volume only: confirming bar ≥ min_rvol × usual      hard when measurable
+  7b ORDER FLOW            (index-futures volume) not buying INSIDE a live seller volume zone (or selling
+                           inside a buyer zone); the trigger candle not hit hard by the other side
+                           (estimated delta ≤ −max_against_delta of its volume)             hard when measurable
   8  LIQUIDITY             no sweep / failed break AGAINST the trade in the last 15 min  hard
   9  OPTIONS CHAIN         no dominant OI wall between entry and T1                       evidence
  10  IV & GREEKS           contract IV solvable; theta over the hold ≤ max_theta_share
                            of the expected premium gain                                 hard
  11  CONTRACT LIQUIDITY    liquid ATM / 1-ITM, two-sided quote, spread, OI, not expiring
                            today, LIVE chain (engine/options/selection.py)               hard
- 12  RISK / REWARD         R:R to the FIRST obstacle ≥ min_rr (entries are never moved)  hard
+ 12  RISK / REWARD         R:R to the FIRST obstacle (structure zone, opposite volume zone or high-volume
+                           area) ≥ the setup's floor: min_rr, +0.5 against the session flow, −0.3 with it
+                           (engine/analytics/orderflow.required_rr; entries are never moved)              hard
  13  RISK GATE             engine/risk.check (capital, limits, exposure, breaker)        hard
  plus TIME (no new entries after 14:45), BACKTEST (a verdict in `block_validation` — REJECTED by
  default — never trades) and CROSS-CHECK (NIFTY vs SENSEX 15m structure not opposite).
@@ -42,6 +47,7 @@ import pandas as pd
 from engine import instruments as ins
 from engine import risk as riskmod
 from engine import signals as sigmod
+from engine.analytics import orderflow as of
 from engine.options import selection
 
 
@@ -55,7 +61,12 @@ class DecisionConfig:
     block_validation: tuple = ("REJECTED",)     # backtest verdicts that can never become a paper trade
     block_losing_min_trades: int = 0             # >0: also block when expectancy ≤ 0 over at least this many trades
     min_rvol: float = 0.6                        # with real volume only
+    max_against_delta: float = 0.3               # trigger candle's est. delta against the trade, share of its volume
     max_theta_share: float = 0.5                 # theta over the expected hold ÷ expected premium gain
+    # entries vs the plan's 4H/1H/30m bias (engine/plan.py). "with": only with the bias, and on two-sided days only
+    # PLAN_LEVEL's range break; "not_against": block only entries against it; "off". Backtest 33 sessions × 17
+    # strategies (15 Dec): with +0.23R/trade (121), against 0.00R (61), two-sided −0.23R (49).
+    plan_bias: str = "with"
 
 
 def _tf_context(ctx) -> dict:
@@ -127,6 +138,28 @@ def evidence(ctx, s) -> dict:
         sup.append({"item": f"volume expansion {rv:.1f}× the usual for this time", "detail": "", "source": "volume"})
     elif rv < 0.8:
         opp.append({"item": f"thin volume {rv:.1f}× the usual", "detail": "", "source": "volume"})
+    fl = getattr(ctx, "flow", None) or {}
+    if fl.get("available"):
+        fav, opp_side = ("BUYERS", "SELLERS") if g > 0 else ("SELLERS", "BUYERS")
+        if fl["pressure"] in (fav, opp_side):
+            (sup if fl["pressure"] == fav else opp).append(
+                {"item": f"session order flow: {fl['pressure'].lower()} in control", "detail": fl.get("words", ""),
+                 "source": "flow"})
+        if fl.get("recent_pressure") in (fav, opp_side):
+            (sup if fl["recent_pressure"] == fav else opp).append(
+                {"item": f"last 30 min: {fl['recent_pressure'].lower()} stronger",
+                 "detail": f"est. delta {fl['recent_delta'] / 1000:+,.0f}k", "source": "flow"})
+        ab = fl.get("absorption")
+        if ab:
+            (sup if ab["side"] == fav else opp).append({"item": ab["why"], "detail": ab["t"][11:16], "source": "flow"})
+        if s.entry is not None:
+            for z in fl.get("zones") or []:
+                if z["lo"] - 0.1 * atr <= s.entry <= z["hi"] + 0.1 * atr:
+                    (sup if z["side"] == fav else opp).append(
+                        {"item": f"entry at a {z['side'].lower()[:-1]} volume zone {z['lo']:,.0f}–{z['hi']:,.0f}",
+                         "detail": z["why"], "source": "flow"})
+    else:
+        na.append({"item": "order flow", "detail": fl.get("why") or "no futures volume", "source": "flow"})
     liq = getattr(ctx, "liquidity", None) or {}
     for e in liq.get("events", [])[-6:]:
         if e["event"] not in ("sweep", "failed_breakdown", "failed_breakout"):
@@ -194,8 +227,14 @@ def decide(ctx, results: list[dict], *, chain=None, fwd: float | None = None, ri
         gates.append({"gate": name, "ok": bool(ok), "detail": detail})
         return ok
 
+    # 09:00–09:30 on a weekday: today's first 5-min (09:20) and 15-min (09:30) candles have not closed, so the
+    # newest closed candle is the previous session's: HISTORICAL by definition, even on a live feed
+    opening = (dq.get("status") == "HISTORICAL" and ctx.t.weekday() < 5 and 9 * 60 <= ctx.minutes < 9 * 60 + 30)
     g_data = gate("DATA QUALITY", live or not cfg.require_live,
-                  "live feed" if live else f"data {dq.get('status')} — research mode, no trade decisions")
+                  "live feed" if live else
+                  "waiting for today's first closed candles (5-min at 09:20, 15-min at 09:30): no trade decisions "
+                  "before 09:30" if opening else
+                  f"data {dq.get('status')} — research mode, no trade decisions")
     s4, s1, s15 = ctx.struct.get("4h"), ctx.struct.get("1h"), ctx.struct.get("15m")
     g_struct = gate("MARKET STRUCTURE", bool(s4 and s1 and s15 and s4.pivots and s1.pivots), ctx.mtf.get("agreement", "—"))
     gate("MARKET REGIME", True, f"{ctx.regime.get('detail') or ctx.regime.get('regime')} / volatility "
@@ -215,6 +254,7 @@ def decide(ctx, results: list[dict], *, chain=None, fwd: float | None = None, ri
         sg: list[dict] = []
 
         def chk(name, ok, detail, hard=True):
+            ok = None if ok is None else bool(ok)       # numpy bools are not `False` — never let one pass a gate
             sg.append({"gate": name, "ok": ok, "hard": hard, "detail": detail})
             return ok is not False or not hard
 
@@ -252,6 +292,20 @@ def decide(ctx, results: list[dict], *, chain=None, fwd: float | None = None, ri
                    hard=family.get(s.strategy) == "trend"):
             out("NO TRADE", "CONFIRMED", "NO TRADE", ["trend strategy against both 4H and 1H structure"])
             continue
+        pbias = ((getattr(ctx, "plan", None) or {}).get("bias") or {}).get("label")
+        if cfg.plan_bias != "off" and pbias:
+            with_b = pbias in ("BULLISH", "BEARISH") and (pbias == "BULLISH") == (g > 0)
+            against_b = pbias in ("BULLISH", "BEARISH") and not with_b
+            range_ok = pbias == "RANGE" and (cfg.plan_bias == "not_against" or s.strategy == "PLAN_LEVEL")
+            ok_b = with_b or range_ok or (cfg.plan_bias == "not_against" and not against_b)
+            words = {"BULLISH": "bullish", "BEARISH": "bearish", "RANGE": "two-sided"}[pbias]
+            if not chk("PLAN BIAS", ok_b,
+                       f"4H/1H/30m structure {words}" + ("" if ok_b else
+                       " — against it" if against_b else " — only the plan's range break trades a two-sided day")):
+                out("NO TRADE", "CONFIRMED", "NO TRADE",
+                    [f"against the 4H/1H/30m structure ({words})" if against_b else
+                     "two-sided structure: only a PLAN_LEVEL range break is traded"])
+                continue
         at_zone = [x for x in ev["supporting"] if x["source"] in ("zone", "liquidity")]
         if not chk("ZONE", True if at_zone else None if s.strategy != "REVERSAL_CONFIRMATION" else False,
                    at_zone[0]["item"] if at_zone else "not at a zone or sweep",
@@ -259,9 +313,12 @@ def decide(ctx, results: list[dict], *, chain=None, fwd: float | None = None, ri
             out("NO TRADE", "CONFIRMED", "NO TRADE", ["reversal not at a buyer/seller zone or liquidity sweep"])
             continue
         rv = (getattr(ctx, "indicators", None) or {}).get("rvol_5m")
+        what = "confirming bar"
+        if rv is not None and getattr(s, "volume_x", None) is not None:
+            rv, what = s.volume_x, "climax candles"
         if not chk("VOLUME", None if rv is None else rv >= cfg.min_rvol,
-                   "no real volume for the index — not checked" if rv is None else f"confirming bar {rv:.2f}× usual volume"):
-            out("NO TRADE", "CONFIRMED", "NO TRADE", [f"no participation: confirming bar only {rv:.2f}× usual volume"])
+                   "no real volume for the index — not checked" if rv is None else f"{what} {rv:.2f}× usual volume"):
+            out("NO TRADE", "CONFIRMED", "NO TRADE", [f"no participation: {what} only {rv:.2f}× usual volume"])
             continue
         recent = [e for e in liq_events if s.confirm_t and e["t"] >= _minus(s.confirm_t, 15)]
         trap = [e for e in recent if (g > 0 and e["side"] == "buy_side" and e["event"] in ("sweep", "failed_breakout"))
@@ -276,8 +333,25 @@ def decide(ctx, results: list[dict], *, chain=None, fwd: float | None = None, ri
                 out("WAIT", "CONFIRMED", "WAIT",
                     [f"{cross.get('instrument')} 15m structure is {str(other).lower()} — the indices disagree"])
                 continue
-        if not chk("RISK/REWARD", s.rr is not None and s.rr >= risk_cfg.min_rr, f"1:{s.rr} to the first obstacle"):
-            out("NO TRADE", "CONFIRMED", "NO TRADE", [f"R:R 1:{s.rr} below 1:{risk_cfg.min_rr:g}"])
+        fl = getattr(ctx, "flow", None) or {}
+        if fl.get("available"):
+            inside = of.inside_opposite(fl, s.direction, s.entry)
+            lr = (fl.get("last") or {}).get("ratio")
+            hit = lr is not None and s.confirm_t == (fl.get("last") or {}).get("t") and lr * g <= -cfg.max_against_delta
+            why_f = (f"{'buying' if g > 0 else 'selling'} inside the {inside['side'].lower()[:-1]} volume zone "
+                     f"{inside['lo']:,.0f}–{inside['hi']:,.0f} ({inside['why']})" if inside else
+                     f"trigger candle {'sold' if g > 0 else 'bought'} hard: est. delta {lr:+.0%} of its volume" if hit else
+                     fl.get("words", ""))
+            if not chk("ORDER FLOW", not (inside or hit), why_f):
+                out("NO TRADE", "CONFIRMED", "NO TRADE", [why_f])
+                continue
+        else:
+            chk("ORDER FLOW", None, fl.get("why") or "no futures volume", hard=False)
+        need = s.min_rr if s.min_rr is not None else risk_cfg.min_rr
+        _, why_rr = of.required_rr(fl, s.direction, risk_cfg.min_rr)
+        if not chk("RISK/REWARD", s.rr is not None and s.rr >= need,
+                   f"1:{s.rr} to the first obstacle ({s.targets[0]['basis'] if s.targets else '—'}); floor 1:{need:g} — {why_rr}"):
+            out("NO TRADE", "CONFIRMED", "NO TRADE", [f"R:R 1:{s.rr} below 1:{need:g} ({why_rr})"])
             continue
         if not g_data:
             chk("DATA QUALITY", False, f"data {dq.get('status')}")
@@ -291,11 +365,12 @@ def decide(ctx, results: list[dict], *, chain=None, fwd: float | None = None, ri
         chk("OPTIONS CHAIN", (not wall_opp) if oa else None,
             wall_opp[0]["item"] if wall_opp else (f"PCR {oa.get('pcr_oi')}" if oa else "no chain analytics"), hard=False)
         t1 = s.targets[0]["price"] if s.targets else s.entry
-        ce = selection.evaluate(chain, s.direction, ctx.price, s.entry, s.stop["price"], t1, inst.strike_step, inst.lot,
+        lot = getattr(chain, "lot", None) or inst.lot     # the contract's own lot (exchanges revise it by expiry)
+        ce = selection.evaluate(chain, s.direction, ctx.price, s.entry, s.stop["price"], t1, inst.strike_step, lot,
                                 ctx.t.to_pydatetime(), cfg.contract, fwd)
         pref = ce.get("preferred")
         contract = {"kind": ce["kind"], "preferred": pref, "candidates": ce["candidates"], "status": ce["status"],
-                    "reasons": ce["reasons"], "expiry": getattr(chain, "expiry", None), "lot": inst.lot,
+                    "reasons": ce["reasons"], "expiry": getattr(chain, "expiry", None), "lot": lot,
                     "chain_status": getattr(getattr(chain, "status", None), "value", None)}
         if not chk("CONTRACT LIQUIDITY", ce["status"] == "OK",
                    (f"{pref['label']} {pref['strike']:,.0f} {ce['kind']}" if pref else "—")
@@ -312,7 +387,7 @@ def decide(ctx, results: list[dict], *, chain=None, fwd: float | None = None, ri
                 [f"theta over the hold eats {share:.0%} of the expected premium gain" if share else
                  "option IV could not be solved"], contract=contract)
             continue
-        rk = riskmod.check(risk_cfg, day, ctx.instrument, pref, inst.lot, s.rr, open_exposure=open_exposure)
+        rk = riskmod.check(risk_cfg, day, ctx.instrument, pref, lot, s.rr, open_exposure=open_exposure, min_rr=need)
         if not chk("RISK GATE", rk["ok"], "; ".join(rk["reasons"]) or
                    f"{rk['lots']} lot(s), ₹{rk['risk_per_lot']:,.0f} risk per lot"):
             out("NO TRADE", "CONTRACT_OK", "NO TRADE", rk["reasons"], contract=contract, risk=rk)
@@ -336,7 +411,8 @@ def decide(ctx, results: list[dict], *, chain=None, fwd: float | None = None, ri
         best = None
         decision = "NO TRADE"
         headline = ("NO TRADE — after 14:45" if late else
-                    "NO TRADE — no setup" if g_data else f"NO TRADE — data {dq.get('status')}")
+                    "NO TRADE — no setup" if g_data else
+                    "NO TRADE — waiting for the first candles (09:30)" if opening else f"NO TRADE — data {dq.get('status')}")
     return {"instrument": ctx.instrument, "t": ctx.t.isoformat(), "decision": decision, "headline": headline,
             "gates": gates, "signals": signals, "best": best["id"] if best else None,
             "eligible": [{"strategy": r["strategy"], "eligible": r["eligible"], "why": r["why"]} for r in results]}

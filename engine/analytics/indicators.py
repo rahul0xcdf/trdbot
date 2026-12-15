@@ -124,7 +124,14 @@ def relative_volume(df: pd.DataFrame, col: str = "Volume", sessions: int = 10) -
     if df is None or len(df) < 2 or col not in df.columns or float(df[col].sum()) <= 0:
         return None
     t = df.index[-1]
-    same = df[(df.index.time == t.time()) & (df.index.date < t.date())][col].tail(sessions)
+    same = df[(df.index.time == t.time()) & (df.index.date < t.date())]
+    # skip thin sessions (index-futures volume before that contract became the front month)
+    tot = df[df.index.date < t.date()].groupby(df[df.index.date < t.date()].index.date)[col].sum()
+    tot = tot[tot > 0]
+    if len(tot):
+        ok = set(tot[tot >= 0.35 * float(tot.median())].index)
+        same = same[[d in ok for d in same.index.date]]
+    same = same[col].tail(sessions)
     if len(same) < 3 or float(same.mean()) <= 0:
         return None
     return round(float(df[col].iloc[-1]) / float(same.mean()), 2)

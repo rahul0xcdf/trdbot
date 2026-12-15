@@ -131,3 +131,33 @@ def test_zone_alert_records_the_zone_before_its_event(monkeypatch, tmp_path):
     svc._zone_alerts("NIFTY", ctx, now)
     assert "NIFTY-TEST-ZONE" in store.zones
     assert [e["event"] for e in store.zone_events if e["zone_id"] == "NIFTY-TEST-ZONE"] == ["created", "touch"]
+
+
+def test_paper_size_uses_the_contracts_own_lot():
+    """Exchanges revise lots by expiry (SENSEX 20 → 25 from the 7 Jan 2027 expiry): the paper quantity follows the
+    lot the chain reports for the contract, not the config number."""
+    store = MemoryStore(allow_paper=True)
+    t0 = datetime(2026, 12, 10, 10, 5, tzinfo=IST)
+    book = PaperBook(store, PaperConfig(slippage_per_unit=0.5), now=t0)
+    sig = _sig(lots=2)
+    sig["contract"]["lot"] = 75
+    pos = book.open_desk(sig, t0)
+    assert pos and pos["lot_size"] == 75 and pos["qty"] == 150
+    book2 = PaperBook(MemoryStore(allow_paper=True), PaperConfig(), now=t0)
+    pos2 = book2.open_desk(_sig(lots=2), t0)                            # no lot from the chain → config (65)
+    assert pos2["lot_size"] == 65 and pos2["qty"] == 130
+
+
+def test_groww_lot_size_per_expiry_from_the_instrument_master(monkeypatch):
+    from engine.market_data.providers import groww as gw
+    df = pd.DataFrame([
+        {"underlying_symbol": "SENSEX", "instrument_type": "CE", "expiry_date": "2026-12-31", "lot_size": "20"},
+        {"underlying_symbol": "SENSEX", "instrument_type": "PE", "expiry_date": "2026-12-31", "lot_size": "20"},
+        {"underlying_symbol": "SENSEX", "instrument_type": "CE", "expiry_date": "2027-01-07", "lot_size": "25"},
+        {"underlying_symbol": "SENSEX", "instrument_type": "FUT", "expiry_date": "2027-01-07", "lot_size": "99"},
+    ])
+    p = gw.GrowwProvider.__new__(gw.GrowwProvider)
+    p.api = type("A", (), {"get_all_instruments": lambda self: df})()
+    assert p.lot_size("SENSEX", "2026-12-31") == 20
+    assert p.lot_size("SENSEX", "2027-01-07") == 25
+    assert p.lot_size("SENSEX", "2027-02-25") is None                    # unknown → the config lot is used

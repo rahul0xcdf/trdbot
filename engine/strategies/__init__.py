@@ -1,13 +1,14 @@
 """
-Strategy registry — 15 independently testable strategies.
+Strategy registry — 17 independently testable strategies.
 
   trend          HTF_TREND_CONTINUATION, EMA_PULLBACK, VWAP_PULLBACK_CONTINUATION, BREAKOUT_RETEST
   reversal       OPENING_RANGE_FAILURE, LIQUIDITY_SWEEP_RECLAIM, FAILED_BREAKDOWN_RECOVERY, FAILED_BREAKOUT_REJECTION
   range          VALUE_AREA_REJECTION, VWAP_MEAN_REVERSION, CPR_RANGE_EXPANSION
   participation  PRICE_OI_CONFIRMATION, OI_UNWINDING_REVERSAL (need a live futures-OI series),
-                 VOLUME_EXPANSION_BREAKOUT (needs real volume)
+                 VOLUME_EXPANSION_BREAKOUT, VOLUME_ZONE_REVERSAL (need index-futures volume)
   composite      REVERSAL_CONFIRMATION (zone + liquidity sweep + rejection + structure change + candle +
                  VWAP reclaim, with volume / futures OI / option chain as evidence when available)
+  plan           PLAN_LEVEL (15m break of / rejection at the 4H·1H·30m plan levels — engine/plan.py)
 
 `evaluate_all(ctx, enabled)` returns, per strategy, its eligibility and setups.
 A strategy that is not eligible returns no setups and says why.
@@ -22,13 +23,15 @@ from engine.strategies.reversal import (FailedBreakdownRecovery, FailedBreakoutR
                                         OpeningRangeFailure)
 from engine.strategies.reversal_confirm import ReversalConfirmation
 from engine.strategies.trend import BreakoutRetest, EmaPullback, HtfTrendContinuation, VwapPullback
+from engine.strategies.plan_level import PlanLevel
+from engine.strategies.volume import VolumeZoneReversal
 
 ALL: list[Strategy] = [
     HtfTrendContinuation(), EmaPullback(), VwapPullback(), BreakoutRetest(),
     OpeningRangeFailure(), LiquiditySweepReclaim(), FailedBreakdownRecovery(), FailedBreakoutRejection(),
     ValueAreaRejection(), VwapMeanReversion(), CprRangeExpansion(),
-    PriceOiConfirmation(), OiUnwindingReversal(), VolumeExpansionBreakout(),
-    ReversalConfirmation(),
+    PriceOiConfirmation(), OiUnwindingReversal(), VolumeExpansionBreakout(), VolumeZoneReversal(),
+    ReversalConfirmation(), PlanLevel(),
 ]
 BY_ID = {s.id: s for s in ALL}
 

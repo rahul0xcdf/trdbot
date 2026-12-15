@@ -20,6 +20,7 @@ from typing import Any
 
 import pandas as pd
 
+from engine.clock import IST
 from engine.db import Database, jsonb
 from engine.storage import PersistenceError, StoreBase, frame_rows, rows_frame
 
@@ -206,6 +207,16 @@ class PgStore(StoreBase):
                                (instrument, date.today() - timedelta(days=days)), fetch="all")
         return [{"d": r[0].isoformat(), "atm_iv": r[1], "hv20": r[2]} for r in rows or []]
 
+    def futures_today(self, instrument: str, day: date) -> list[dict]:
+        """Today's futures OI samples, so a restart keeps the intraday OI series (the OI strategies need ≥ 6)."""
+        if not self.available:
+            return []
+        start = datetime(day.year, day.month, day.day, tzinfo=IST)
+        rows = self.db.execute("select t, price, oi, volume, symbol, source, status from market.futures_oi "
+                               "where instrument=%s and t >= %s order by t", (instrument, start), fetch="all")
+        return [{"t": r[0].astimezone(IST).isoformat(), "price": r[1], "oi": r[2], "volume": r[3], "symbol": r[4],
+                 "source": r[5], "status": r[6]} for r in rows or [] if r[1] and r[2]]
+
     def put_futures(self, instrument: str, s: dict):
         self.db.write("insert into market.futures_oi (instrument, t, symbol, price, oi, volume, source, status) values "
                       "(%s,%s,%s,%s,%s,%s,%s,%s) on conflict do nothing",
@@ -319,6 +330,12 @@ class PgStore(StoreBase):
                       "do update set generated_at=excluded.generated_at, payload=excluded.payload, updated_at=now()",
                       (kind, _ts(generated_at), jsonb(payload)), what=f"document {kind}")
 
+    def put_desk_doc(self, kind: str, generated_at, payload: dict):
+        """A website document in public.desk_state (the table the site's store reads, e.g. 'stocks')."""
+        self.db.write("insert into desk_state (id, generated_at, payload) values (%s,%s,%s) on conflict (id) do update "
+                      "set generated_at=excluded.generated_at, payload=excluded.payload, received_at=now()",
+                      (kind, _ts(generated_at), jsonb(payload)), what=f"desk {kind}")
+
     def put_heartbeat(self, hb: dict):
         self.db.write("insert into ops.engine_heartbeats (engine_id, t, state, payload) values ('local',%s,%s,%s) "
                       "on conflict do nothing", (_ts(hb["generated_at"]), hb.get("state", "running"), jsonb(hb)),
@@ -418,9 +435,10 @@ class PgStore(StoreBase):
             raise PersistenceError(f"paper exit not persisted: {type(e).__name__}: {e}") from e
 
     def mark_positions(self, marks: list[dict]):
-        self.db.write("update trading.paper_positions set mark_premium=%s, unrealized=%s, marked_at=%s, trail_spot=%s "
-                      "where id=%s and status='open'",
-                      [(m["mark_premium"], m["unrealized"], _ts(m["marked_at"]), m.get("trail_spot"), m["id"]) for m in marks],
+        self.db.write("update trading.paper_positions set mark_premium=%s, unrealized=%s, marked_at=%s, trail_spot=%s, "
+                      "target_spot=coalesce(%s, target_spot) where id=%s and status='open'",
+                      [(m["mark_premium"], m["unrealized"], _ts(m["marked_at"]), m.get("trail_spot"), m.get("target_spot"),
+                        m["id"]) for m in marks],
                       many=True, what="marks")
 
     def _positions(self, where: str, args: tuple) -> list[dict]:

@@ -87,12 +87,13 @@ class ReplayHub:
         h1 = hist.h1
         h1_from5 = candles.resample(b5, "1h") if len(b5) else candles.empty()
         d5 = set(b5.index.date) if len(b5) else set()
+        h1 = h1[h1.index.minute == 15] if len(h1) else h1     # NSE-aligned only (Groww 1h is clock-aligned)
         h1_old = h1[[d not in d5 for d in h1.index.date]] if len(h1) else h1
         h1_all = pd.concat([h1_old, h1_from5]).sort_index() if len(h1_from5) else h1
         if "W" in h1_all.columns:
             h1_all = h1_all.drop(columns=["W"])
         self.series = {"5m": b5, "15m": candles.resample(b5, "15m"), "30m": candles.resample(b5, "30m"),
-                       "1h": h1_all, "4h": candles.bars_4h(h1_all), "1d": hist.d1}
+                       "1h": h1_all, "4h": candles.bars_4h(h1_all), "1d": candles.daily_with_intraday(hist.d1, b5)}
 
     def frames(self, t: datetime, check: bool = False) -> Frames:
         from engine.market_data import quality

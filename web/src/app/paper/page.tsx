@@ -1,5 +1,6 @@
-import { PaperView } from "@/components/views/PaperView";
-export const metadata = { title: "Paper trading" };
+import { TradesPage } from "@/components/classic/TradesPage";
+
+export const metadata = { title: "Trades" };
 export default function Page() {
-  return <PaperView />;
+  return <TradesPage />;
 }

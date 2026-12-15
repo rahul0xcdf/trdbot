@@ -8,7 +8,7 @@ export interface Instrument {
   key: string; // URL key, e.g. NIFTY
   name: string;
   yahoo: string; // Yahoo symbol
-  group: "india" | "us" | "asia" | "commodities" | "currencies" | "stock";
+  group: "india" | "us" | "asia" | "commodities" | "currencies" | "sector" | "stock";
   engineIndex?: string; // key in snapshot.data.indices
   engineSector?: string; // key in snapshot.data.sectors
   chain?: "NIFTY" | "BANKNIFTY"; // option chain published by the engine
@@ -42,7 +42,25 @@ export const GLOBAL: Instrument[] = [
   { key: "DXY", name: "Dollar Index", yahoo: "DX-Y.NYB", group: "currencies", decimals: 3 },
 ];
 
-export const ALL = [...INDIA, ...GLOBAL];
+/** NSE sector indices (Yahoo symbols) — the Markets page's sector heatmap. */
+export const SECTORS: Instrument[] = [
+  { key: "BANK", name: "Bank", yahoo: "^NSEBANK", group: "sector" },
+  { key: "FIN", name: "Financial Services", yahoo: "NIFTY_FIN_SERVICE.NS", group: "sector" },
+  { key: "PSUBANK", name: "PSU Bank", yahoo: "^CNXPSUBANK", group: "sector" },
+  { key: "IT", name: "IT", yahoo: "^CNXIT", group: "sector" },
+  { key: "AUTO", name: "Auto", yahoo: "^CNXAUTO", group: "sector" },
+  { key: "PHARMA", name: "Pharma", yahoo: "^CNXPHARMA", group: "sector" },
+  { key: "FMCG", name: "FMCG", yahoo: "^CNXFMCG", group: "sector" },
+  { key: "METAL", name: "Metal", yahoo: "^CNXMETAL", group: "sector" },
+  { key: "ENERGY", name: "Energy", yahoo: "^CNXENERGY", group: "sector" },
+  { key: "REALTY", name: "Realty", yahoo: "^CNXREALTY", group: "sector" },
+  { key: "MEDIA", name: "Media", yahoo: "^CNXMEDIA", group: "sector" },
+  { key: "INFRA", name: "Infra", yahoo: "^CNXINFRA", group: "sector" },
+  { key: "PSE", name: "PSE", yahoo: "^CNXPSE", group: "sector" },
+  { key: "CMDT", name: "Commodities", yahoo: "^CNXCMDT", group: "sector" },
+];
+
+export const ALL = [...INDIA, ...GLOBAL, ...SECTORS];
 
 export const GROUP_LABEL: Record<Instrument["group"], string> = {
   india: "India",
@@ -50,6 +68,7 @@ export const GROUP_LABEL: Record<Instrument["group"], string> = {
   asia: "Asia",
   commodities: "Commodities",
   currencies: "Currencies",
+  sector: "Sectors",
   stock: "Stocks",
 };
 

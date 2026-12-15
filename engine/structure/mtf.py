@@ -16,9 +16,22 @@ import pandas as pd
 from engine.clock import IST
 from engine.structure.pivots import TFStructure, analyse
 
-ROLE = {"1mo": "context", "1w": "context", "1d": "bias", "4h": "direction", "1h": "confirmation", "15m": "setup",
-        "5m": "timing", "1m": "refinement"}
-INTRADAY_SESSIONS = {"15m": 4, "5m": 2, "1m": 1}
+ROLE = {"1mo": "context", "1w": "context", "1d": "bias", "4h": "direction", "1h": "confirmation", "30m": "plan",
+        "15m": "setup", "5m": "timing", "1m": "refinement"}
+INTRADAY_SESSIONS = {"30m": 8, "15m": 4, "5m": 2, "1m": 1}
+HTF_TAIL = {"1h": 240, "4h": 180, "1d": 250}
+
+
+def tf_df(frames, tf: str) -> pd.DataFrame:
+    """The exact candle slice each timeframe's structure is built from (pivot indexes refer to it)."""
+    df = frames.df(tf)
+    if not len(df):
+        return df
+    if tf in INTRADAY_SESSIONS:
+        return _recent(df, INTRADAY_SESSIONS[tf])
+    if tf in HTF_TAIL:
+        return df.tail(HTF_TAIL[tf])
+    return df
 
 
 def _recent(df: pd.DataFrame, sessions: int) -> pd.DataFrame:
@@ -59,19 +72,11 @@ def build(frames, t: datetime) -> dict[str, TFStructure]:
             if key not in _CACHE:
                 _CACHE[key] = analyse(df.tail(120), tf)
             out[tf] = _CACHE[key]
-    for tf in ("1d", "4h", "1h", "15m", "5m", "1m"):
-        df = frames.df(tf)
-        if tf == "1m" and not len(df):
+    for tf in ("1d", "4h", "1h", "30m", "15m", "5m", "1m"):
+        if tf == "1m" and not len(frames.df(tf)):
             continue
-        if tf in INTRADAY_SESSIONS:
-            df = _recent(df, INTRADAY_SESSIONS[tf])
-        elif tf == "1h":
-            df = df.tail(240)
-        elif tf == "4h":
-            df = df.tail(180)
-        elif tf == "1d":
-            df = df.tail(250)
-        if tf in ("1d", "4h", "1h") and len(df):
+        df = tf_df(frames, tf)
+        if tf in ("1d", "4h", "1h", "30m") and len(df):
             key = (frames.instrument, tf, df.index[-1], len(df), float(df["Close"].iloc[-1]))
             if key not in _CACHE:
                 _CACHE[key] = analyse(df, tf)
@@ -83,7 +88,7 @@ def build(frames, t: datetime) -> dict[str, TFStructure]:
 
 def summary(st: dict[str, TFStructure]) -> dict:
     rows = []
-    for tf in ("1mo", "1w", "1d", "4h", "1h", "15m", "5m", "1m"):
+    for tf in ("1mo", "1w", "1d", "4h", "1h", "30m", "15m", "5m", "1m"):
         s = st.get(tf)
         if s is None:
             continue

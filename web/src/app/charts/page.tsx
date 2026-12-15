@@ -1,5 +1,6 @@
-import { ChartsView } from "@/components/views/ChartsView";
-export const metadata = { title: "Charts" };
+import { ChartPage } from "@/components/classic/ChartPage";
+
+export const metadata = { title: "Chart" };
 export default function Page() {
-  return <ChartsView />;
+  return <ChartPage />;
 }

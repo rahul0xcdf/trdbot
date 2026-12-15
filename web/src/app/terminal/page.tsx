@@ -2,21 +2,34 @@
 import clsx from "clsx";
 import { useState } from "react";
 import { Box, Dot, Pill, Seg, Table, timeIst, Unavailable, dirTone } from "@/components/term/kit";
-import { bestSignal, DecisionPanel, PositionsTable, WatchRow } from "@/components/term/panels";
-import { TermChart } from "@/components/term/TermChart";
+import { DecisionPanel, PositionsTable, WatchRow } from "@/components/term/panels";
+import { DEFAULT_LAYERS, PlanChart, type ChartLayers } from "@/components/term/PlanChart";
+import { PlanPanel } from "@/components/term/PlanPanel";
+import { useLive, useLiveTicks } from "@/lib/live";
 import { useEngine, useTermPrefs, useView, type Any } from "@/lib/term-data";
 
-const LAYERS = ["zones", "levels", "liquidity", "vwap", "ema", "structure", "setup", "profile", "fills"] as const;
+// the chart shows price action only (15 Dec: zones / VWAP / EMA / profile / liquidity were too much noise)
+const LAYERS: [keyof ChartLayers, string][] = [
+  ["levels", "support / resistance"],
+  ["trend", "trend lines"],
+  ["swings", "HH·HL·LH·LL"],
+  ["trades", "entries & exits"],
+  ["plan", "★ plan triggers"],
+];
+const TFS = ["4h", "1h", "30m", "15m", "5m"] as const;
 
 export default function LiveTerminal() {
-  const { instrument, setInstrument, tf, setTf, panels, layers, toggle } = useTermPrefs();
+  useLiveTicks();
+  const { instrument, setInstrument, panels, toggle } = useTermPrefs();
+  const [tf, setTf] = useState<(typeof TFS)[number]>("30m");
+  const [layers, setLayers] = useState<ChartLayers>(DEFAULT_LAYERS);
+  const tick = useLive((st) => st.ticks[instrument]);
   const light = useEngine(false, 10_000);
   const full = useEngine(true, 15_000, instrument);
   const notes = useView("notifications", { limit: 40 }, 30_000);
   const [tab, setTab] = useState<"tape" | "alerts" | "positions" | "trades" | "log">("tape");
   const state = light.state;
   const inst = full.state?.instruments?.[instrument] ?? null;
-  const sig = inst ? bestSignal(inst) : null;
   const paper = state?.paper ?? {};
   const events: Any[] = (state?.events ?? []).slice().reverse();
   if (!light.state && !light.error && !light.at) return <div className="p-4 text-t-dim">Loading engine state…</div>;
@@ -58,15 +71,15 @@ export default function LiveTerminal() {
             bodyClass="p-0"
             right={
               <>
-                <Seg value={tf} options={(["5m", "15m", "1h", "4h", "1d"] as const).map((x) => ({ value: x, label: x }))} onChange={setTf} />
+                <Seg value={tf} options={TFS.map((x) => ({ value: x, label: x }))} onChange={setTf} />
                 {inst ? <Pill tone={inst.status === "LIVE" ? "up" : "warn"}>{inst.status}</Pill> : null}
               </>
             }
           >
             <div className="flex flex-wrap gap-x-3 gap-y-1 border-b border-t-line px-2 py-1 text-[11px]">
-              {LAYERS.map((l) => (
+              {LAYERS.map(([l, label]) => (
                 <label key={l} className="flex cursor-pointer items-center gap-1 text-t-dim">
-                  <input type="checkbox" checked={!!layers[l]} onChange={() => toggle("layers", l)} className="accent-[#e0a95b]" /> {l}
+                  <input type="checkbox" checked={layers[l]} onChange={() => setLayers((x) => ({ ...x, [l]: !x[l] }))} className="accent-[#e0a95b]" /> {label}
                 </label>
               ))}
               <span className="ml-auto flex gap-2">
@@ -78,19 +91,19 @@ export default function LiveTerminal() {
               </span>
             </div>
             {inst?.candles?.[tf]?.length ? (
-              <TermChart inst={inst} tf={tf} layers={layers} signal={sig} positions={[...(paper.desk_today ?? [])]} height={540} />
+              <PlanChart inst={inst} tf={tf} layers={layers} trades={(paper.desk_today ?? []).filter((p: Any) => p.instrument === instrument)} live={tick} height={540} />
             ) : (
               <Unavailable what="No candles" why={full.error ?? "the engine has not published candles for this timeframe"} />
             )}
             {inst ? (
               <div className="flex flex-wrap gap-3 border-t border-t-line px-2 py-1 text-[11px] text-t-dim">
-                <span>VWAP basis: {inst.vwap_basis ?? "—"}</span>
-                <span>volume: {inst.volume_source === "real" ? "real traded volume" : "not available for the index (not drawn)"}</span>
+                <span>red = resistance, green = support (thick = strong) · lines = trend lines · ▲▼ entries · ● exits</span>
                 <span>as of <span className="num">{timeIst(inst.t)}</span> IST</span>
                 <span>source {inst.frames?.[tf]?.source ?? "—"}</span>
               </div>
             ) : null}
           </Box>
+          <PlanPanel inst={inst} />
           {panels.bottom ? (
             <Box
               title="Activity"
